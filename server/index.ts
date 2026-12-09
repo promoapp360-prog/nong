@@ -31,7 +31,7 @@ if (isProd) {
 } else {
   // Sviluppo: Vite gira come middleware dentro Express, così si espone una sola porta.
   const { createServer } = await import("vite");
-  const vite = await createServer({ configFile: path.resolve(process.cwd(), "vite.config.ts"), server: { middlewareMode: true, hmr: { server } }, appType: "spa" });
+  const vite = await createServer({ configFile: path.resolve(process.cwd(), "vite.config.ts"), server: { middlewareMode: true, hmr: { server }, allowedHosts: true }, appType: "spa" });
   app.use(vite.middlewares);
 }
 
