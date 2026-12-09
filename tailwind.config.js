@@ -9,7 +9,7 @@ export default {
         paper: "#FAF6EE",
         ink: "#1E1A17",
       },
-      fontFamily: { sans: ["system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
+      fontFamily: { display: ["Georgia", "'Noto Serif'", "Times New Roman", "serif"], sans: ["system-ui", "-apple-system", "Segoe UI", "Roboto", "sans-serif"] },
     },
   },
   plugins: [],

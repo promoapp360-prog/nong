@@ -15,26 +15,32 @@ export function TestBanner({ mode }: { mode?: string }) {
 function LangSwitch() {
   const { lang, setLang, t } = useI18n();
   return (
-    <div className="flex overflow-hidden rounded-lg border border-white/40 text-sm font-semibold" role="group" aria-label={t("Lingua")}>
+    <div className="flex overflow-hidden rounded-lg border border-white/40 text-xs font-semibold" role="group" aria-label={t("Lingua")}>
       {(["it", "en"] as const).map(l => (
         <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}
-          className={`px-3 py-1.5 ${lang === l ? "bg-white text-brand" : "bg-transparent text-white hover:bg-white/15"}`}>{l.toUpperCase()}</button>
+          className={`px-2.5 py-1 ${lang === l ? "bg-white text-brand" : "bg-transparent text-white hover:bg-white/15"}`}>{l.toUpperCase()}</button>
       ))}
     </div>
   );
 }
 
-export function Brand({ small }: { small?: boolean }) {
+export function Brand({ sticky }: { small?: boolean; sticky?: boolean }) {
   const { t } = useI18n();
   return (
-    <div className="bg-brand text-white">
-      <div className="flex justify-end px-3 pt-3"><LangSwitch /></div>
-      <Link href="/" className={`block text-center ${small ? "pb-4 pt-1" : "pb-8 pt-2"}`}>
-        <p className="text-xs tracking-[.3em] text-gold">{t("CUCINA TRADIZIONALE CINESE")}</p>
-        <span className={`${small ? "text-2xl" : "text-4xl"} block font-extrabold tracking-wide mt-1`}>Nong Jia Le</span>
-        {!small && <p className="mt-1 text-white/80 text-sm">{t("Ordina online · ritiro o consegna")}</p>}
-      </Link>
-    </div>
+    <header className={`${sticky ? "sticky top-0" : ""} z-30 bg-brand text-white shadow-md`}>
+      <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2.5">
+        <Link href="/" className="flex min-w-0 items-baseline gap-2" aria-label="Nong Jia Le · Home">
+          <span className="font-display truncate text-xl font-bold tracking-wide">Nong Jia Le</span>
+          <span lang="zh" className="text-sm text-gold" aria-hidden>农家乐</span>
+        </Link>
+        <nav className="ml-auto flex items-center gap-4 text-sm font-semibold" aria-label={t("Menu del sito")}>
+          <a className="hidden hover:text-gold sm:inline" href="/#chi-siamo">{t("Chi siamo")}</a>
+          <a className="hidden hover:text-gold sm:inline" href="/#orari">{t("Orari e contatti")}</a>
+          <Link href="/menu" className="hover:text-gold">{t("Menu")}</Link>
+          <LangSwitch />
+        </nav>
+      </div>
+    </header>
   );
 }
 

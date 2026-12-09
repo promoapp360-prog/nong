@@ -31,7 +31,8 @@ export const orders = pgTable("orders", {
   number: serial("number").notNull(),
   publicToken: text("public_token").notNull(),
   idempotencyKey: text("idempotency_key").notNull(),
-  channel: text("channel").notNull(), // PICKUP | DELIVERY
+  channel: text("channel").notNull(), // PICKUP | DELIVERY | DINE_IN (al tavolo)
+  tableNumber: text("table_number"),
   status: text("status").notNull().default("AWAITING_PAYMENT"),
   customerName: text("customer_name").notNull(),
   phone: text("phone").notNull(),

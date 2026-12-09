@@ -25,7 +25,7 @@ export type AppConfig = { paymentMode: "simulated" | "stripe"; settings: Setting
 export type Slot = { time: string; iso: string; available: boolean; reason?: "full" | "past" };
 
 export type PublicOrder = {
-  id: string; number: number; channel: "PICKUP" | "DELIVERY"; status: string; paymentStatus: string;
+  id: string; number: number; channel: "PICKUP" | "DELIVERY" | "DINE_IN"; tableNumber: string | null; status: string; paymentStatus: string;
   paymentProvider: "SIMULATED" | "STRIPE"; paymentUrl: string | null; customerName: string;
   address: string | null; city: string | null; scheduledFor: string; subtotalCents: number;
   deliveryFeeCents: number; totalCents: number; notes: string | null;

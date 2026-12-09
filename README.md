@@ -65,8 +65,17 @@ scripts/  seed
 tests/    test (database PostgreSQL reale in memoria con PGlite)
 ```
 
+## Come ordina il cliente
+Tre modalità, scelte in alto nella home e nel menu: **Asporto** (ritiro al locale in una fascia oraria), **Consegna** (indirizzo, costo e minimo d'ordine) e **Al tavolo** (numero del tavolo, niente orario: l'ordine arriva in cucina subito dopo il pagamento con carta). Il QR sul tavolo apre `/menu?tavolo=N` con il numero già compilato. Il menu si sfoglia una categoria alla volta (con elenco «Categorie» e ricerca).
+
+## Area riservata
+Ordini (filtro asporto/consegna/tavolo, suono, stampa comanda), **Menu** (aggiungere, modificare, eliminare e spostare categorie e piatti, nomi e descrizioni in italiano e inglese, allergeni, «in evidenza», «esaurito»), **Tavoli e QR** (QR stampabili per ogni tavolo) e **Impostazioni** (orari, costi, numero di tavoli, dati del locale, testo «Chi siamo»). Le foto dei piatti non sono ancora gestite.
+
+## Dopo un aggiornamento
+Se il database esiste già, eseguire `npm run db:push` (aggiunge la colonna del numero tavolo) e riavviare.
+
 ## Pagine del sito
-- `/` home: presentazione, come funziona, piatti scelti, **Chi siamo**, orari e contatti (presi dalle Impostazioni), pulsante «Ordina ora».
+- `/` home: presentazione, scelta asporto/consegna/tavolo, piatti scelti, categorie del menu, **Chi siamo**, orari e contatti (presi dalle Impostazioni), pulsante «Ordina ora».
 - `/menu` menu e ordine. `/privacy` informativa. `/admin` area riservata (link «Area riservata» nel footer di ogni pagina).
 - **Chi siamo**: il testo si scrive da Admin > Impostazioni (italiano e inglese). Se è vuoto, il sito mostra un testo generico: da sostituire con quello della cliente.
 

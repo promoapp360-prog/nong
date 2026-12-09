@@ -9,6 +9,8 @@ export const settingsSchema = z.object({
   acceptingOrders: z.boolean(),
   pickupEnabled: z.boolean(),
   deliveryEnabled: z.boolean(),
+  dineInEnabled: z.boolean().default(true),   // ordini al tavolo (QR)
+  tableCount: z.number().int().min(1).max(200).default(20),
   deliveryFeeCents: z.number().int().min(0).max(5000),
   minDeliveryCents: z.number().int().min(0).max(100000),
   minPickupCents: z.number().int().min(0).max(100000),
@@ -39,6 +41,8 @@ export const DEFAULT_SETTINGS: Settings = {
   acceptingOrders: true,
   pickupEnabled: true,
   deliveryEnabled: true,
+  dineInEnabled: true,
+  tableCount: 20,
   deliveryFeeCents: 300,
   minDeliveryCents: 1500,
   minPickupCents: 0,

@@ -2,18 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatEUR } from "@shared/money";
 import { PAYMENT_LABEL, STATUS_LABEL } from "@shared/order";
 import { WEEKDAYS, type Settings } from "@shared/settings";
-import { ApiError, api, dateTimeIT, timeIT, type Product } from "@/lib/api";
+import { ApiError, api, dateTimeIT, timeIT } from "@/lib/api";
+import MenuManager from "./admin/MenuManager";
+import Tables from "./admin/Tables";
+import { centsToEuro, euroToCents } from "./admin/ui";
 
 type AdminOrder = {
-  id: string; number: number; channel: "PICKUP" | "DELIVERY"; status: string; paymentStatus: string; paymentProvider: string;
+  id: string; number: number; channel: "PICKUP" | "DELIVERY" | "DINE_IN"; tableNumber: string | null; status: string; paymentStatus: string; paymentProvider: string;
   customerName: string; phone: string; email: string | null; address: string | null; city: string | null; notes: string | null;
   scheduledFor: string; totalCents: number; deliveryFeeCents: number; items: { name: string; unitCents: number; quantity: number }[];
 };
 const NEXT: Record<string, { to: string; label: string }> = {
-  NEW: { to: "PREPARING", label: "Inizia preparazione" }, PREPARING: { to: "READY", label: "Segna pronto" }, READY: { to: "COMPLETED", label: "Consegnato / ritirato" },
+  NEW: { to: "PREPARING", label: "Inizia preparazione" }, PREPARING: { to: "READY", label: "Segna pronto" }, READY: { to: "COMPLETED", label: "Consegnato / ritirato / servito" },
 };
-const euroToCents = (v: string) => Math.round(parseFloat(v.replace(",", ".")) * 100);
-const centsToEuro = (c: number) => (c / 100).toFixed(2).replace(".", ",");
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState(""); const [err, setErr] = useState("");
@@ -33,9 +34,9 @@ function printOrder(o: AdminOrder) {
   const w = window.open("", "_blank", "width=380,height=600"); if (!w) { alert("Consenti i pop-up per stampare la comanda."); return; }
   const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
   w.document.write(`<html><head><title>Ordine ${o.number}</title><style>body{font:16px monospace;margin:8px}h1{font-size:22px;margin:0}hr{border:0;border-top:1px dashed #000}</style></head><body>
-  <h1>#${o.number} ${o.channel === "PICKUP" ? "RITIRO" : "CONSEGNA"}</h1><div>${esc(dateTimeIT(o.scheduledFor))}</div><hr>
+  <h1>#${o.number} ${o.channel === "PICKUP" ? "ASPORTO" : o.channel === "DELIVERY" ? "CONSEGNA" : "TAVOLO " + esc(o.tableNumber ?? "")}</h1><div>${esc(dateTimeIT(o.scheduledFor))}</div><hr>
   ${o.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(i.name)}</div>`).join("")}<hr>
-  <div>${esc(o.customerName)} · ${esc(o.phone)}</div>${o.address ? `<div>${esc(o.address)}, ${esc(o.city ?? "")}</div>` : ""}
+  ${o.channel === "DINE_IN" ? "" : `<div>${esc(o.customerName)} · ${esc(o.phone)}</div>`}${o.address ? `<div>${esc(o.address)}, ${esc(o.city ?? "")}</div>` : ""}
   ${o.notes ? `<div>NOTE: ${esc(o.notes)}</div>` : ""}<hr><div>Totale ${esc(formatEUR(o.totalCents))} · ${esc(PAYMENT_LABEL[o.paymentStatus] ?? "")}</div></body></html>`);
   w.document.close(); w.focus(); w.print();
 }
@@ -44,6 +45,7 @@ function Orders() {
   const [scope, setScope] = useState<"open" | "done">("open");
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [msg, setMsg] = useState("");
+  const [only, setOnly] = useState<"ALL" | "PICKUP" | "DELIVERY" | "DINE_IN">("ALL");
   const [sound, setSound] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
@@ -83,20 +85,24 @@ function Orders() {
         {(["open", "done"] as const).map(s => <button key={s} className={`btn !py-2 ${scope === s ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope(s)}>{s === "open" ? "Da preparare" : "Ultimi 3 giorni"}</button>)}
         <button className="btn btn-ghost !py-2 ml-auto" aria-pressed={sound} onClick={() => { audio.current ??= new AudioContext(); setSound(v => !v); }}>{sound ? "🔔 Suono attivo" : "🔕 Attiva suono"}</button>
       </div>
+      <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Filtra per tipo">
+        {([["ALL", "Tutti"], ["PICKUP", "🥡 Asporto"], ["DELIVERY", "🛵 Consegna"], ["DINE_IN", "🍽 Tavolo"]] as const).map(([k, l]) => (
+          <button key={k} aria-pressed={only === k} className={`rounded-full border px-3 py-1 text-sm ${only === k ? "border-brand bg-brand text-white" : "border-black/15 bg-white"}`} onClick={() => setOnly(k)}>{l}</button>))}
+      </div>
       {msg && <p role="alert" className="mt-3 rounded-xl bg-gold/25 p-3 text-sm">{msg}</p>}
       {orders.length === 0 && <p className="mt-6 text-center text-black/60">Nessun ordine.</p>}
       <div className="mt-3 grid gap-3 md:grid-cols-2">
-        {orders.map(o => {
+        {orders.filter(o => only === "ALL" || o.channel === only).map(o => {
           const paidCancelled = o.status === "CANCELLED" && o.paymentStatus === "PAID";
           return (
             <article key={o.id} className={`card p-4 ${o.status === "NEW" ? "ring-2 ring-brand" : ""}`}>
               <div className="flex items-start justify-between gap-2">
-                <div><p className="text-xl font-bold">#{o.number} · {timeIT(o.scheduledFor)}</p><p className="text-sm">{o.channel === "PICKUP" ? "🥡 Ritiro" : "🛵 Consegna"} · {STATUS_LABEL[o.status]}</p></div>
+                <div><p className="text-xl font-bold">#{o.number} · {timeIT(o.scheduledFor)}</p><p className="text-sm font-semibold">{o.channel === "PICKUP" ? "🥡 Asporto" : o.channel === "DELIVERY" ? "🛵 Consegna" : `🍽 Tavolo ${o.tableNumber}`} · <span className="font-normal">{STATUS_LABEL[o.status]}</span></p></div>
                 <p className="text-right font-bold">{formatEUR(o.totalCents)}<span className="block text-xs font-normal text-black/60">{PAYMENT_LABEL[o.paymentStatus]}{o.paymentProvider === "SIMULATED" ? " (prova)" : ""}</span></p>
               </div>
               {paidCancelled && <p className="mt-2 rounded bg-red-50 p-2 text-sm text-red-800">Annullato ma pagato: da rimborsare.</p>}
               <ul className="mt-2 text-sm">{o.items.map((i, n) => <li key={n}><b>{i.quantity} ×</b> {i.name}</li>)}</ul>
-              <p className="mt-2 text-sm">{o.customerName} · <a className="underline" href={`tel:${o.phone}`}>{o.phone}</a></p>
+              {o.channel !== "DINE_IN" || o.phone ? <p className="mt-2 text-sm">{o.channel === "DINE_IN" && o.customerName.startsWith("Tavolo ") ? "" : `${o.customerName} · `}{o.phone && <a className="underline" href={`tel:${o.phone}`}>{o.phone}</a>}</p> : null}
               {o.address && <p className="text-sm">📍 {o.address}, {o.city}</p>}
               {o.notes && <p className="text-sm italic">“{o.notes}”</p>}
               <div className="mt-3 flex flex-wrap gap-2">
@@ -112,46 +118,13 @@ function Orders() {
   );
 }
 
-function Menu() {
-  const [data, setData] = useState<{ categories: { id: number; name: string }[]; products: Product[] } | null>(null);
-  const [msg, setMsg] = useState("");
-  const load = () => api("/api/admin/products").then(setData).catch(e => setMsg(e.message));
-  useEffect(() => { load(); }, []);
-  async function patch(id: number, body: object) {
-    try { await api(`/api/admin/products/${id}`, { method: "PATCH", json: body }); setMsg(""); load(); } catch (e) { setMsg((e as Error).message); }
-  }
-  if (!data) return <p>Caricamento…</p>;
-  return (
-    <section>
-      <p className="text-sm text-black/70">Disattiva un piatto quando è finito: sparisce dalla possibilità di ordinarlo. I prezzi si salvano quando esci dal campo.</p>
-      {msg && <p role="alert" className="mt-2 rounded bg-red-50 p-2 text-sm text-red-800">{msg}</p>}
-      {data.categories.map(c => (
-        <div key={c.id} className="mt-5">
-          <h3 className="font-bold">{c.name}</h3>
-          <ul className="card mt-1 divide-y divide-black/10">
-            {data.products.filter(p => p.categoryId === c.id).map(p => (
-              <li key={p.id} className="flex flex-wrap items-center gap-2 p-2">
-                <span className={`min-w-0 flex-1 text-sm ${p.available ? "" : "line-through opacity-60"}`}>{p.name}</span>
-                <input aria-label={`Prezzo ${p.name}`} className="input !w-24 !py-1 text-right" defaultValue={centsToEuro(p.priceCents)} inputMode="decimal"
-                  onBlur={e => { const c2 = euroToCents(e.target.value); if (Number.isFinite(c2) && c2 >= 0 && c2 !== p.priceCents) patch(p.id, { priceCents: c2 }); else e.target.value = centsToEuro(p.priceCents); }} />
-                <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={p.popular} onChange={e => patch(p.id, { popular: e.target.checked })} />In evidenza</label>
-                <button className={`btn !px-3 !py-1 text-sm ${p.available ? "btn-ghost" : "btn-primary"}`} onClick={() => patch(p.id, { available: !p.available })}>{p.available ? "Segna esaurito" : "Riattiva"}</button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
-  );
-}
-
 function SettingsForm() {
   const [s, setS] = useState<Settings | null>(null);
   const [msg, setMsg] = useState("");
   useEffect(() => { api<Settings>("/api/admin/settings").then(setS).catch(e => setMsg(e.message)); }, []);
   if (!s) return <p>{msg || "Caricamento…"}</p>;
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS({ ...s, [k]: v });
-  const num = (k: "slotMinutes" | "maxOrdersPerSlot" | "pickupLeadMinutes" | "deliveryLeadMinutes" | "daysAhead", label: string) => (
+  const num = (k: "tableCount" | "slotMinutes" | "maxOrdersPerSlot" | "pickupLeadMinutes" | "deliveryLeadMinutes" | "daysAhead", label: string) => (
     <div><label className="label">{label}</label><input className="input" type="number" min={0} value={s[k]} onChange={e => set(k, Number(e.target.value))} /></div>);
   const eur = (k: "deliveryFeeCents" | "minDeliveryCents" | "minPickupCents", label: string) => (
     <div><label className="label">{label} (€)</label><input className="input" inputMode="decimal" defaultValue={centsToEuro(s[k])} onBlur={e => { const c = euroToCents(e.target.value); if (Number.isFinite(c)) set(k, c); }} /></div>);
@@ -164,13 +137,13 @@ function SettingsForm() {
     }}>
       <div className="card space-y-2 p-4">
         <h3 className="font-bold">Servizio</h3>
-        {([["acceptingOrders", "Accetta ordini online (interruttore generale)"], ["pickupEnabled", "Ritiro attivo"], ["deliveryEnabled", "Consegna attiva"]] as const).map(([k, l]) => (
+        {([["acceptingOrders", "Accetta ordini online (interruttore generale)"], ["pickupEnabled", "Asporto attivo"], ["deliveryEnabled", "Consegna attiva"], ["dineInEnabled", "Ordini al tavolo attivi (QR)"]] as const).map(([k, l]) => (
           <label key={k} className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={s[k]} onChange={e => set(k, e.target.checked)} />{l}</label>))}
       </div>
       <div className="card grid gap-3 p-4 sm:grid-cols-3">
-        {eur("deliveryFeeCents", "Costo consegna")}{eur("minDeliveryCents", "Minimo consegna")}{eur("minPickupCents", "Minimo ritiro")}
+        {eur("deliveryFeeCents", "Costo consegna")}{eur("minDeliveryCents", "Minimo consegna")}{eur("minPickupCents", "Minimo asporto")}
         {num("slotMinutes", "Ogni quanti minuti una fascia")}{num("maxOrdersPerSlot", "Ordini max per fascia")}{num("daysAhead", "Giorni in anticipo")}
-        {num("pickupLeadMinutes", "Preavviso ritiro (min)")}{num("deliveryLeadMinutes", "Preavviso consegna (min)")}
+        {num("pickupLeadMinutes", "Preavviso asporto (min)")}{num("deliveryLeadMinutes", "Preavviso consegna (min)")}{num("tableCount", "Numero di tavoli")}
       </div>
       <div className="card space-y-3 p-4">
         <h3 className="font-bold">Orari (vuoto = chiuso)</h3>
@@ -208,7 +181,7 @@ function SettingsForm() {
 
 export default function Admin() {
   const [me, setMe] = useState<boolean | null | undefined>(undefined);
-  const [tab, setTab] = useState<"orders" | "menu" | "settings">("orders");
+  const [tab, setTab] = useState<"orders" | "menu" | "tables" | "settings">("orders");
   useEffect(() => { api("/api/admin/me").then(() => setMe(true)).catch(() => setMe(null)); }, []);
   useEffect(() => { document.title = "Gestione ordini · Nong Jia Le"; }, []);
   if (me === undefined) return <p className="p-6">Caricamento…</p>;
@@ -217,11 +190,11 @@ export default function Admin() {
     <div className="mx-auto max-w-5xl px-4 pb-16">
       <header className="flex flex-wrap items-center gap-2 py-4">
         <h1 className="mr-auto text-xl font-extrabold text-brand">Nong Jia Le · Gestione</h1>
-        {([["orders", "Ordini"], ["menu", "Menu"], ["settings", "Impostazioni"]] as const).map(([k, l]) => (
+        {([["orders", "Ordini"], ["menu", "Menu"], ["tables", "Tavoli e QR"], ["settings", "Impostazioni"]] as const).map(([k, l]) => (
           <button key={k} className={`btn !py-2 ${tab === k ? "btn-primary" : "btn-ghost"}`} onClick={() => setTab(k)}>{l}</button>))}
         <button className="btn btn-ghost !py-2" onClick={async () => { await api("/api/admin/logout", { json: {} }); setMe(null); }}>Esci</button>
       </header>
-      {tab === "orders" ? <Orders /> : tab === "menu" ? <Menu /> : <SettingsForm />}
+      {tab === "orders" ? <Orders /> : tab === "menu" ? <MenuManager /> : tab === "tables" ? <Tables /> : <SettingsForm />}
     </div>
   );
 }

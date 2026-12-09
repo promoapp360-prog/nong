@@ -40,7 +40,7 @@ export default function OrderStatus() {
         {order && (
           <>
             <h2 className="mt-6 text-2xl font-bold">{t("Ordine n. {n}", { n: order.number })}</h2>
-            <p className="text-black/70">{order.channel === "PICKUP" ? t("Ritiro") : t("Consegna")} · {dateTime(order.scheduledFor)}</p>
+            <p className="text-black/70">{order.channel === "DINE_IN" ? t("Al tavolo") + " · " + t("Tavolo {n}", { n: order.tableNumber ?? "" }) : `${order.channel === "PICKUP" ? t("Asporto") : t("Consegna")} · ${dateTime(order.scheduledFor)}`}</p>
 
             {cancelled && <p role="status" className="mt-4 rounded-xl bg-red-50 p-4 text-red-800">{t("Ordine annullato")}{order.paymentStatus === "REFUNDED" ? t(": l'importo è stato rimborsato.") : "."}{phone ? t(" Per informazioni chiama il {phone}.", { phone }) : ""}</p>}
             {waiting && (
@@ -60,6 +60,7 @@ export default function OrderStatus() {
                 ))}
               </ol>
             )}
+            {order.channel === "DINE_IN" && order.status === "READY" && <p role="status" className="mt-3 rounded-xl bg-gold/25 p-3 font-medium">{t("Il tuo ordine è pronto: lo portiamo al tavolo.")}</p>}
 
             <div className="card mt-4 space-y-2 p-4 text-sm">
               <ul>{order.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.quantity} × {name(i.name, i.nameEn)}</span><span>{money(i.unitCents * i.quantity)}</span></li>)}</ul>

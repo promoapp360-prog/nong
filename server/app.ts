@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { adminUsers, categories, orderItems, orders, products } from "@shared/schema";
 import { orderInputSchema } from "@shared/order";
+import { slugify } from "@shared/menu-data";
 import { settingsSchema } from "@shared/settings";
 import { selectableDates } from "@shared/slots";
 import type { Db } from "./db";
@@ -47,7 +48,7 @@ const publicOrder = (data: NonNullable<Awaited<ReturnType<typeof orderWithItems>
   id: data.order.id, number: data.order.number, channel: data.order.channel, status: data.order.status,
   paymentStatus: data.order.paymentStatus, paymentProvider: data.order.paymentProvider,
   paymentUrl: data.order.status === "AWAITING_PAYMENT" && data.order.paymentStatus === "PENDING" ? data.order.paymentUrl : null,
-  customerName: data.order.customerName, address: data.order.address, city: data.order.city,
+  customerName: data.order.customerName, tableNumber: data.order.tableNumber, address: data.order.address, city: data.order.city,
   scheduledFor: data.order.scheduledFor, subtotalCents: data.order.subtotalCents,
   deliveryFeeCents: data.order.deliveryFeeCents, totalCents: data.order.totalCents, notes: data.order.notes,
   items: data.items.map(i => ({ name: i.name, nameEn: i.nameEn, unitCents: i.unitCents, quantity: i.quantity })),
@@ -185,6 +186,61 @@ export function createApp(opts: AppOptions) {
     res.json({ ok: true, status: r.order.status, paymentStatus: r.order.paymentStatus, refundNeeded: r.refundNeeded });
   }));
 
+  // ── Menu: categorie e piatti ──
+  const nameField = z.string().trim().min(1).max(120);
+  const reindex = async (table: typeof categories | typeof products, ids: number[]) => {
+    for (const [i, id] of ids.entries()) await db.update(table).set({ position: i }).where(eq(table.id, id));
+  };
+  async function move<T extends { id: number }>(list: T[], id: number, dir: number) {
+    const i = list.findIndex(x => x.id === id); const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return list.map(x => x.id);
+    const ids = list.map(x => x.id); [ids[i], ids[j]] = [ids[j], ids[i]]; return ids;
+  }
+  const moveBody = z.object({ dir: z.union([z.literal(-1), z.literal(1)]) });
+
+  admin.post("/categories", wrap(async (req, res) => {
+    const b = z.object({ name: nameField, nameEn: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Inserisci il nome della categoria");
+    const all = await db.select().from(categories);
+    const base = slugify(b.data.name) || "categoria"; let slug = base; let n = 2;
+    while (all.some(c => c.slug === slug)) slug = `${base}-${n++}`;
+    const [row] = await db.insert(categories).values({ name: b.data.name, nameEn: b.data.nameEn || null, slug, position: all.length }).returning();
+    res.status(201).json(row);
+  }));
+  admin.patch("/categories/:id", wrap(async (req, res) => {
+    const b = z.object({ name: nameField.optional(), nameEn: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
+    if (!b.success || Object.keys(b.data).length === 0) throw new HttpError(400, "Dati non validi");
+    const [row] = await db.update(categories).set(b.data).where(eq(categories.id, Number(req.params.id))).returning();
+    if (!row) throw new HttpError(404, "Categoria non trovata");
+    res.json(row);
+  }));
+  admin.post("/categories/:id/move", wrap(async (req, res) => {
+    const b = moveBody.safeParse(req.body); if (!b.success) throw new HttpError(400, "Richiesta non valida");
+    const list = await db.select().from(categories).orderBy(asc(categories.position), asc(categories.id));
+    await reindex(categories, await move(list, Number(req.params.id), b.data.dir));
+    res.json({ ok: true });
+  }));
+  admin.delete("/categories/:id", wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    await db.transaction(async tx => {
+      await tx.delete(products).where(eq(products.categoryId, id)); // lo storico degli ordini ha una copia dei nomi: non cambia
+      await tx.delete(categories).where(eq(categories.id, id));
+    });
+    res.json({ ok: true });
+  }));
+  admin.delete("/products/:id", wrap(async (req, res) => {
+    await db.delete(products).where(eq(products.id, Number(req.params.id)));
+    res.json({ ok: true });
+  }));
+  admin.post("/products/:id/move", wrap(async (req, res) => {
+    const b = moveBody.safeParse(req.body); if (!b.success) throw new HttpError(400, "Richiesta non valida");
+    const [p] = await db.select().from(products).where(eq(products.id, Number(req.params.id)));
+    if (!p) throw new HttpError(404, "Prodotto non trovato");
+    const list = await db.select().from(products).where(eq(products.categoryId, p.categoryId)).orderBy(asc(products.position), asc(products.id));
+    await reindex(products, await move(list, p.id, b.data.dir));
+    res.json({ ok: true });
+  }));
+
   admin.get("/products", wrap(async (_req, res) => {
     const cats = await db.select().from(categories).orderBy(asc(categories.position));
     const prods = await db.select().from(products).orderBy(asc(products.position), asc(products.id));
@@ -195,6 +251,7 @@ export function createApp(opts: AppOptions) {
     descriptionEn: z.string().trim().max(400).nullable().optional(), description: z.string().trim().max(400).nullable().optional(),
     priceCents: z.number().int().min(0).max(1_000_000).optional(), available: z.boolean().optional(),
     popular: z.boolean().optional(), imageUrl: z.string().url().max(500).nullable().optional(),
+    categoryId: z.number().int().positive().optional(),
     allergens: z.array(z.string().trim().min(1).max(40)).max(14).optional(),
   });
   admin.patch("/products/:id", wrap(async (req, res) => {
@@ -207,7 +264,10 @@ export function createApp(opts: AppOptions) {
   admin.post("/products", wrap(async (req, res) => {
     const b = productPatch.extend({ categoryId: z.number().int(), name: z.string().trim().min(1).max(160), priceCents: z.number().int().min(0).max(1_000_000) }).safeParse(req.body);
     if (!b.success) throw new HttpError(400, "Dati prodotto non validi");
-    const [row] = await db.insert(products).values({ ...b.data, position: 999 }).returning();
+    const [cat] = await db.select().from(categories).where(eq(categories.id, b.data.categoryId));
+    if (!cat) throw new HttpError(404, "Categoria non trovata");
+    const inCat = await db.select({ id: products.id }).from(products).where(eq(products.categoryId, cat.id));
+    const [row] = await db.insert(products).values({ ...b.data, position: inCat.length }).returning();
     res.status(201).json(row);
   }));
 

@@ -36,6 +36,7 @@ export async function bookedBySlot(db: Tx, from: Date, to: Date, now: Date) {
   const rows = await db.select({ at: orders.scheduledFor }).from(orders).where(and(
     gte(orders.scheduledFor, from), lt(orders.scheduledFor, to),
     ne(orders.status, "CANCELLED"),
+    ne(orders.channel, "DINE_IN"), // gli ordini al tavolo non occupano le fasce di ritiro/consegna
     or(ne(orders.status, "AWAITING_PAYMENT"), gte(orders.createdAt, stale)),
   ));
   const map = new Map<string, number>();
@@ -90,9 +91,15 @@ export type CreatedOrder = typeof orders.$inferSelect;
 export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATED" | "STRIPE", now: Date) {
   const s = await getSettings(db);
   if (!s.acceptingOrders) throw new HttpError(409, "In questo momento non accettiamo ordini online.", "closed");
-  if (input.channel === "PICKUP" ? !s.pickupEnabled : !s.deliveryEnabled)
-    throw new HttpError(409, input.channel === "PICKUP" ? "Il ritiro non è disponibile." : "La consegna non è disponibile.", input.channel === "PICKUP" ? "pickup_off" : "delivery_off");
-  const at = new Date(input.scheduledFor);
+  const dineIn = input.channel === "DINE_IN";
+  if (input.channel === "PICKUP" && !s.pickupEnabled) throw new HttpError(409, "Il ritiro non è disponibile.", "pickup_off");
+  if (input.channel === "DELIVERY" && !s.deliveryEnabled) throw new HttpError(409, "La consegna non è disponibile.", "delivery_off");
+  if (dineIn) {
+    if (!s.dineInEnabled) throw new HttpError(409, "L'ordinazione al tavolo non è disponibile.", "dinein_off");
+    const n = Number(input.tableNumber);
+    if (!Number.isInteger(n) || n < 1 || n > s.tableCount) throw new HttpError(422, "Numero di tavolo non valido.", "table_invalid", { max: s.tableCount });
+  }
+  const at = dineIn ? now : new Date(input.scheduledFor!); // al tavolo: si prepara subito
 
   return db.transaction(async tx => {
     await tx.execute(sql`select pg_advisory_xact_lock(7001)`); // evita sforamenti di capienza con ordini simultanei
@@ -109,17 +116,20 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
       return { p, quantity: i.quantity };
     });
     const subtotal = lines.reduce((t, l) => t + l.p.priceCents * l.quantity, 0);
-    const min = input.channel === "DELIVERY" ? s.minDeliveryCents : s.minPickupCents;
+    const min = input.channel === "DELIVERY" ? s.minDeliveryCents : input.channel === "PICKUP" ? s.minPickupCents : 0;
     if (subtotal < min) throw new HttpError(422, `L'ordine minimo è di ${(min / 100).toFixed(2).replace(".", ",")} €.`, "min_order", { min: min });
     const fee = input.channel === "DELIVERY" ? s.deliveryFeeCents : 0;
 
-    const booked = await bookedBySlot(tx as unknown as Tx, new Date(at.getTime() - 1), new Date(at.getTime() + 1), now);
-    if (!isValidSlot(s, input.channel, at, now, booked))
-      throw new HttpError(409, "L'orario scelto non è più disponibile. Scegline un altro.", "slot_unavailable");
+    if (!dineIn) {
+      const booked = await bookedBySlot(tx as unknown as Tx, new Date(at.getTime() - 1), new Date(at.getTime() + 1), now);
+      if (!isValidSlot(s, input.channel as Channel, at, now, booked))
+        throw new HttpError(409, "L'orario scelto non è più disponibile. Scegline un altro.", "slot_unavailable");
+    }
 
     const [order] = await tx.insert(orders).values({
       id: randomUUID(), publicToken: randomBytes(18).toString("hex"), idempotencyKey: input.idempotencyKey,
-      channel: input.channel, customerName: input.customerName, phone: input.phone,
+      channel: input.channel, tableNumber: dineIn ? String(Number(input.tableNumber)) : null,
+      customerName: input.customerName || (dineIn ? `Tavolo ${Number(input.tableNumber)}` : ""), phone: input.phone,
       email: input.email || null, address: input.channel === "DELIVERY" ? input.address : null,
       city: input.channel === "DELIVERY" ? input.city : null, notes: input.notes || null,
       scheduledFor: at, subtotalCents: subtotal, deliveryFeeCents: fee, totalCents: subtotal + fee,

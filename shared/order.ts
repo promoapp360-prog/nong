@@ -1,21 +1,32 @@
 import { z } from "zod";
 
+const PHONE = /^[+0-9 ()./-]{6,20}$/;
 export const orderInputSchema = z.object({
   idempotencyKey: z.string().min(8).max(80),
-  channel: z.enum(["PICKUP", "DELIVERY"]),
-  customerName: z.string().trim().min(2).max(80),
-  phone: z.string().trim().regex(/^[+0-9 ()./-]{6,20}$/, "Telefono non valido"),
+  channel: z.enum(["PICKUP", "DELIVERY", "DINE_IN"]),
+  customerName: z.string().trim().max(80).default(""),
+  phone: z.string().trim().max(20).default(""),
   email: z.string().trim().email().max(120).optional().or(z.literal("")),
   address: z.string().trim().max(160).optional(),
   city: z.string().trim().max(80).optional(),
+  tableNumber: z.string().trim().regex(/^\d{1,3}$/, "Numero di tavolo non valido").optional(),
   notes: z.string().trim().max(300).optional(),
-  scheduledFor: z.string().datetime(),
+  scheduledFor: z.string().datetime().optional(), // non serve al tavolo: si prepara subito
   privacyAccepted: z.literal(true),
   items: z.array(z.object({ productId: z.number().int().positive(), quantity: z.number().int().min(1).max(20) })).min(1).max(40),
 }).superRefine((v, ctx) => {
+  const bad = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (v.channel === "DINE_IN") {
+    if (!v.tableNumber) bad("tableNumber", "Indica il numero del tavolo");
+    if (v.phone && !PHONE.test(v.phone)) bad("phone", "Telefono non valido");
+    return;
+  }
+  if (v.customerName.length < 2) bad("customerName", "Inserisci il nome");
+  if (!PHONE.test(v.phone)) bad("phone", "Telefono non valido");
+  if (!v.scheduledFor) bad("scheduledFor", "Scegli l'orario");
   if (v.channel === "DELIVERY") {
-    if (!v.address || v.address.length < 5) ctx.addIssue({ code: "custom", path: ["address"], message: "Indirizzo di consegna obbligatorio" });
-    if (!v.city || v.city.length < 2) ctx.addIssue({ code: "custom", path: ["city"], message: "Città obbligatoria" });
+    if (!v.address || v.address.length < 5) bad("address", "Indirizzo di consegna obbligatorio");
+    if (!v.city || v.city.length < 2) bad("city", "Città obbligatoria");
   }
 });
 export type OrderInput = z.infer<typeof orderInputSchema>;

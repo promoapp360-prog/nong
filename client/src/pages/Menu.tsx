@@ -4,6 +4,8 @@ import { useCart } from "@/lib/cart";
 import { Brand, Footer, Page, TestBanner } from "@/components/Layout";
 import Checkout from "@/components/Checkout";
 import { useI18n } from "@/lib/i18n";
+import { applyTableFromUrl, useMode, type Mode } from "@/lib/mode";
+import { MODE_ICON, MenuIcon } from "@/components/icons";
 
 function Stepper({ qty, onChange, disabled, label }: { qty: number; onChange: (n: number) => void; disabled?: boolean; label: string }) {
   const { t } = useI18n();
@@ -36,6 +38,44 @@ function ProductRow({ p, qty, setQty }: { p: Product; qty: number; setQty: (id: 
   );
 }
 
+const MODE_LABEL: Record<Mode, string> = { PICKUP: "Asporto", DELIVERY: "Consegna", DINE_IN: "Al tavolo" };
+
+export function ModeBar({ config, compact }: { config: AppConfig; compact?: boolean }) {
+  const { t, money } = useI18n();
+  const st = useMode();
+  const s = config.settings;
+  const enabled = ([["PICKUP", s.pickupEnabled], ["DELIVERY", s.deliveryEnabled], ["DINE_IN", s.dineInEnabled]] as const).filter(([, on]) => on).map(([m]) => m as Mode);
+  const mode = enabled.includes(st.mode) ? st.mode : enabled[0];
+  if (!mode) return null;
+  return (
+    <section className="card p-3" aria-label={t("Come vuoi ordinare?")}>
+      {!compact && <p className="mb-2 text-sm font-semibold text-black/70">{t("Come vuoi ordinare?")}</p>}
+      <div className={`grid gap-2 ${enabled.length === 3 ? "grid-cols-3" : enabled.length === 2 ? "grid-cols-2" : "grid-cols-1"}`} role="group">
+        {enabled.map(m => {
+          const Icon = MODE_ICON[m];
+          return (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => st.setMode(m)}
+              className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-sm font-semibold transition ${mode === m ? "border-brand bg-brand text-white" : "border-black/15 bg-white text-ink hover:bg-black/5"}`}>
+              <Icon className="h-6 w-6" />{t(MODE_LABEL[m])}
+            </button>
+          );
+        })}
+      </div>
+      {mode === "DINE_IN" && (
+        <div className="mt-3 flex items-center gap-3">
+          <label htmlFor="mb-table" className="text-sm font-semibold">{t("Numero del tavolo")}</label>
+          <input id="mb-table" className="input !w-24 text-center text-lg font-bold" inputMode="numeric" autoComplete="off" placeholder="—"
+            value={st.table} onChange={e => st.setTable(e.target.value)} aria-describedby="mb-table-hint" />
+          <p id="mb-table-hint" className="text-xs text-black/60">{t("Lo trovi sul segnatavolo o nel QR.")}</p>
+        </div>
+      )}
+      {mode === "PICKUP" && <p className="mt-2 text-sm text-black/65">{t("Pronto in circa {min} minuti, lo ritiri al locale.", { min: s.pickupLeadMinutes })}{s.restaurant.address ? ` ${s.restaurant.address}` : ""}</p>}
+      {mode === "DELIVERY" && <p className="mt-2 text-sm text-black/65">{t("Consegna {fee} · minimo {min}", { fee: money(s.deliveryFeeCents), min: money(s.minDeliveryCents) })}{s.restaurant.deliveryAreaNote ? ` · ${s.restaurant.deliveryAreaNote}` : ""}</p>}
+      {mode === "DINE_IN" && <p className="mt-2 text-sm text-black/65">{t("Ordini dal telefono e paghi con carta: il piatto arriva al tuo tavolo.")}</p>}
+    </section>
+  );
+}
+
 export default function Menu() {
   const { t, money, name, error: errText } = useI18n();
   const [menu, setMenu] = useState<MenuCategory[] | null>(null);
@@ -43,10 +83,15 @@ export default function Menu() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
+  const [cats, setCats] = useState(false);
+  const [cat, setCat] = useState<string>("");
   const cart = useCart();
-  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const topRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    applyTableFromUrl();
+    const want = new URLSearchParams(window.location.search).get("cat");
+    if (want) setCat(want);
     Promise.all([api<MenuCategory[]>("/api/menu"), api<AppConfig>("/api/config")])
       .then(([m, c]) => { setMenu(m); setConfig(c); })
       .catch(e => setError(errText(e)));
@@ -59,8 +104,19 @@ export default function Menu() {
   const subtotal = cart.lines.reduce((t, l) => t + (byId.get(l.productId)?.priceCents ?? 0) * l.quantity, 0);
   const q = search.trim().toLowerCase();
   const popular = (menu ?? []).flatMap(c => c.products).filter(p => p.popular);
-  const shown = (menu ?? []).map(c => ({ ...c, products: c.products.filter(p => !q || p.name.toLowerCase().includes(q) || (p.nameEn ?? "").toLowerCase().includes(q)) })).filter(c => c.products.length);
-  const accepting = config?.settings.acceptingOrders && (config.settings.pickupEnabled || config.settings.deliveryEnabled);
+  // Una sola categoria alla volta: il menu è lungo e così si sfoglia senza scorrere all'infinito.
+  const tabs = [...(popular.length ? [{ slug: "popolare", title: t("Scelti per te"), products: popular }] : []),
+    ...(menu ?? []).map(c => ({ slug: c.slug, title: name(c.name, c.nameEn), products: c.products }))];
+  const current = tabs.find(x => x.slug === cat) ?? tabs[0];
+  const idx = current ? tabs.indexOf(current) : 0;
+  const next = tabs[idx + 1];
+  const shown = (menu ?? []).map(c => ({ ...c, products: c.products.filter(p => p.name.toLowerCase().includes(q) || (p.nameEn ?? "").toLowerCase().includes(q)) })).filter(c => c.products.length);
+  const accepting = config?.settings.acceptingOrders && (config.settings.pickupEnabled || config.settings.deliveryEnabled || config.settings.dineInEnabled);
+
+  function pick(slug: string) {
+    setCat(slug); setSearch(""); setCats(false);
+    requestAnimationFrame(() => topRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  }
 
   return (
     <div className="pb-28">
@@ -72,47 +128,64 @@ export default function Menu() {
         {config && !accepting && (
           <p role="status" className="mt-4 rounded-xl bg-gold/20 p-4 font-medium">{t("In questo momento non accettiamo ordini online. Puoi comunque consultare il menu")}{config.settings.restaurant.phone ? t(" o chiamarci al {phone}", { phone: config.settings.restaurant.phone }) : ""}.</p>
         )}
-        {config && accepting && (
-          <p className="mt-4 text-center text-sm text-black/70">
-            {config.settings.pickupEnabled && t("Ritiro")}{config.settings.pickupEnabled && config.settings.deliveryEnabled && t(" e ")}{config.settings.deliveryEnabled && t("consegna a domicilio")}{t(" · pagamento con carta online")}
-          </p>
-        )}
+        {config && accepting && <div className="mt-4"><ModeBar config={config} /></div>}
 
-        {menu && (
+        {menu && current && (
           <>
-            <div className="sticky top-0 z-20 -mx-4 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
+            <div className="sticky top-0 z-20 -mx-4 mt-3 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
               <input className="input" type="search" placeholder={t("Cerca un piatto…")} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("Cerca nel menu")} />
               {!q && (
-                <nav className="mt-2 flex gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
-                  {popular.length > 0 && <a className="whitespace-nowrap rounded-full bg-gold px-3 py-1.5 text-sm font-semibold" href="#sec-popolare">{t("Scelti per te")}</a>}
-                  {menu.map(c => (
-                    <a key={c.id} className="whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-sm font-medium border border-black/10"
-                      href={`#sec-${c.slug}`} onClick={e => { e.preventDefault(); sectionRefs.current[c.slug]?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
-                      {name(c.name, c.nameEn)}
-                    </a>
+                <nav className="mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
+                  <button type="button" onClick={() => setCats(true)} className="btn btn-ghost !gap-1 !rounded-full !px-3 !py-1.5 text-sm" aria-haspopup="dialog">
+                    <MenuIcon className="h-4 w-4" />{t("Categorie")}
+                  </button>
+                  {tabs.map(x => (
+                    <button key={x.slug} type="button" aria-pressed={x.slug === current.slug} onClick={() => pick(x.slug)}
+                      className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm font-medium ${x.slug === current.slug ? "border-brand bg-brand text-white" : "border-black/10 bg-white"}`}>
+                      {x.title}
+                    </button>
                   ))}
                 </nav>
               )}
             </div>
 
-            {!q && popular.length > 0 && (
-              <section id="sec-popolare" className="scroll-mt-32 mt-4">
-                <h2 className="text-xl font-bold">{t("Scelti per te")}</h2>
-                <ul className="divide-y divide-black/10">{popular.map(p => <ProductRow key={p.id} p={p} qty={cart.qty(p.id)} setQty={cart.setQty} />)}</ul>
+            {q ? (
+              <>
+                {shown.map(c => (
+                  <section key={c.id} className="mt-5">
+                    <h2 className="text-lg font-bold text-brand">{name(c.name, c.nameEn)}</h2>
+                    <ul className="divide-y divide-black/10">{c.products.map(p => <ProductRow key={p.id} p={p} qty={cart.qty(p.id)} setQty={cart.setQty} />)}</ul>
+                  </section>
+                ))}
+                {shown.length === 0 && <p className="mt-8 text-center text-black/60">{t("Nessun piatto trovato per “{q}”.", { q: search })}</p>}
+              </>
+            ) : (
+              <section className="mt-4" aria-labelledby="cat-title">
+                <div ref={topRef} className="scroll-mt-36" />
+                <h2 id="cat-title" className="font-display text-2xl font-bold">{current.title} <span className="text-base font-normal text-black/50">· {current.products.length}</span></h2>
+                <ul className="divide-y divide-black/10">{current.products.map(p => <ProductRow key={p.id} p={p} qty={cart.qty(p.id)} setQty={cart.setQty} />)}</ul>
+                {next && <button type="button" className="btn btn-ghost mt-4 w-full" onClick={() => pick(next.slug)}>{t("Prossima categoria: {name}", { name: next.title })} →</button>}
               </section>
             )}
-            {shown.map(c => (
-              <section key={c.id} id={`sec-${c.slug}`} ref={el => { sectionRefs.current[c.slug] = el; }} className="scroll-mt-32 mt-6">
-                <h2 className="text-xl font-bold">{name(c.name, c.nameEn)}</h2>
-                <ul className="divide-y divide-black/10">{c.products.map(p => <ProductRow key={p.id} p={p} qty={cart.qty(p.id)} setQty={cart.setQty} />)}</ul>
-              </section>
-            ))}
-            {q && shown.length === 0 && <p className="mt-8 text-center text-black/60">{t("Nessun piatto trovato per “{q}”.", { q: search })}</p>}
           </>
         )}
         <p className="mt-8 text-xs text-black/50">{t("Per informazioni su allergeni e ingredienti chiedi al personale prima di ordinare.")}</p>
       </Page>
       <Footer />
+
+      {cats && menu && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center" onMouseDown={e => { if (e.target === e.currentTarget) setCats(false); }}>
+          <div role="dialog" aria-modal="true" aria-label={t("Categorie")} className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-paper p-4 pb-8 sm:rounded-3xl">
+            <div className="flex items-center justify-between"><h2 className="text-xl font-bold">{t("Categorie")}</h2><button className="btn btn-ghost !px-3 !py-1" onClick={() => setCats(false)} aria-label={t("Chiudi")}>✕</button></div>
+            <ul className="mt-3 grid grid-cols-2 gap-2">
+              {tabs.map(x => (
+                <li key={x.slug}><button type="button" onClick={() => pick(x.slug)} className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-3 text-left text-sm font-medium ${x.slug === current?.slug ? "border-brand bg-brand-light" : "border-black/10 bg-white"}`}>
+                  <span>{x.title}</span><span className="text-black/45">{x.products.length}</span></button></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
 
       {accepting && cart.count > 0 && !open && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/10 bg-white p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,.08)]">

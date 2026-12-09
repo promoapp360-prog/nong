@@ -3,8 +3,10 @@ import { Link } from "wouter";
 import { api, type AppConfig, type Product, type Slot } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import type { useCart } from "@/lib/cart";
+import { useMode, type Mode } from "@/lib/mode";
+import { MODE_ICON } from "@/components/icons";
 
-type Channel = "PICKUP" | "DELIVERY";
+const MODE_LABEL: Record<Mode, string> = { PICKUP: "Asporto", DELIVERY: "Consegna", DINE_IN: "Al tavolo" };
 const FIELDS_KEY = "nong-customer-v1";
 const loadSaved = () => { try { return JSON.parse(localStorage.getItem(FIELDS_KEY) || "{}"); } catch { return {}; } };
 
@@ -14,7 +16,10 @@ export default function Checkout({ config, byId, cart, onClose }: {
   const { t, money, name: nm, error: errText, day } = useI18n();
   const s = config.settings;
   const saved = useMemo(loadSaved, []);
-  const [channel, setChannel] = useState<Channel>(s.pickupEnabled ? "PICKUP" : "DELIVERY");
+  const st = useMode();
+  const enabled = ([["PICKUP", s.pickupEnabled], ["DELIVERY", s.deliveryEnabled], ["DINE_IN", s.dineInEnabled]] as const).filter(([, on]) => on).map(([m]) => m as Mode);
+  const channel: Mode = enabled.includes(st.mode) ? st.mode : enabled[0];
+  const dineIn = channel === "DINE_IN";
   const [date, setDate] = useState(config.dates[0]);
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [slot, setSlot] = useState("");
@@ -32,11 +37,12 @@ export default function Checkout({ config, byId, cart, onClose }: {
 
   const subtotal = cart.lines.reduce((t, l) => t + (byId.get(l.productId)?.priceCents ?? 0) * l.quantity, 0);
   const fee = channel === "DELIVERY" ? s.deliveryFeeCents : 0;
-  const min = channel === "DELIVERY" ? s.minDeliveryCents : s.minPickupCents;
+  const min = channel === "DELIVERY" ? s.minDeliveryCents : channel === "PICKUP" ? s.minPickupCents : 0;
   const today = config.dates[0];
 
   useEffect(() => {
     setSlots(null); setSlot("");
+    if (channel === "DINE_IN") return; // al tavolo non si sceglie l'orario
     api<Slot[]>(`/api/slots?channel=${channel}&date=${date}`).then(setSlots).catch(e => setError(errText(e)));
   }, [channel, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -52,9 +58,10 @@ export default function Checkout({ config, byId, cart, onClose }: {
   const problem =
     cart.count === 0 ? t("Il carrello è vuoto.") :
     subtotal < min ? t("Ordine minimo per la consegna: {min} (mancano {missing}).", { min: money(min), missing: money(min - subtotal) }) :
-    !slot ? t("Scegli l'orario.") :
-    name.trim().length < 2 ? t("Inserisci il nome.") :
-    phone.trim().length < 6 ? t("Inserisci un numero di telefono.") :
+    dineIn && !(Number(st.table) >= 1 && Number(st.table) <= s.tableCount) ? t("Indica il numero del tavolo (da 1 a {max}).", { max: s.tableCount }) :
+    !dineIn && !slot ? t("Scegli l'orario.") :
+    !dineIn && name.trim().length < 2 ? t("Inserisci il nome.") :
+    !dineIn && phone.trim().length < 6 ? t("Inserisci un numero di telefono.") :
     channel === "DELIVERY" && (address.trim().length < 5 || city.trim().length < 2) ? t("Inserisci indirizzo e città di consegna.") :
     !privacy ? t("Accetta l'informativa privacy per continuare.") : "";
 
@@ -64,8 +71,9 @@ export default function Checkout({ config, byId, cart, onClose }: {
     setBusy(true); setError("");
     const payload = {
       channel, customerName: name.trim(), phone: phone.trim(), email: email.trim() || undefined,
+      tableNumber: dineIn ? String(Number(st.table)) : undefined,
       address: channel === "DELIVERY" ? address.trim() : undefined, city: channel === "DELIVERY" ? city.trim() : undefined,
-      notes: notes.trim() || undefined, scheduledFor: slot, privacyAccepted: true,
+      notes: notes.trim() || undefined, scheduledFor: dineIn ? undefined : slot, privacyAccepted: true,
       items: cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })),
     };
     // Stesso contenuto = stessa chiave (un doppio tocco non crea due ordini); contenuto diverso = nuova chiave.
@@ -102,18 +110,25 @@ export default function Checkout({ config, byId, cart, onClose }: {
 
         <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
           <fieldset>
-            <legend className="label">{t("Come vuoi riceverlo?")}</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {([["PICKUP", t("Ritiro"), s.pickupEnabled], ["DELIVERY", t("Consegna"), s.deliveryEnabled]] as const).map(([v, label, on]) => (
-                <button type="button" key={v} disabled={!on} aria-pressed={channel === v} onClick={() => setChannel(v)}
-                  className={`btn ${channel === v ? "btn-primary" : "btn-ghost"}`}>{label}</button>
-              ))}
+            <legend className="label">{t("Come vuoi ordinare?")}</legend>
+            <div className={`grid gap-2 ${enabled.length === 3 ? "grid-cols-3" : enabled.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+              {enabled.map(m => { const Icon = MODE_ICON[m]; return (
+                <button type="button" key={m} aria-pressed={channel === m} onClick={() => st.setMode(m)}
+                  className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-sm font-semibold ${channel === m ? "border-brand bg-brand text-white" : "border-black/15 bg-white"}`}>
+                  <Icon className="h-5 w-5" />{t(MODE_LABEL[m])}
+                </button>); })}
             </div>
             {channel === "DELIVERY" && <p className="mt-1 text-sm text-black/60">{t("Consegna {fee} · minimo {min}", { fee: money(s.deliveryFeeCents), min: money(s.minDeliveryCents) })}{s.restaurant.deliveryAreaNote ? ` · ${s.restaurant.deliveryAreaNote}` : ""}</p>}
             {channel === "PICKUP" && s.restaurant.address && <p className="mt-1 text-sm text-black/60">{t("Ritiro presso: {address}", { address: s.restaurant.address })}</p>}
+            {dineIn && (
+              <div className="mt-3 flex items-center gap-3">
+                <label className="text-sm font-semibold" htmlFor="co-table">{t("Numero del tavolo")}</label>
+                <input id="co-table" className="input !w-24 text-center text-lg font-bold" inputMode="numeric" value={st.table} onChange={e => st.setTable(e.target.value)} required />
+              </div>
+            )}
           </fieldset>
 
-          <fieldset>
+          {!dineIn && <fieldset>
             <legend className="label">{t("Quando?")}</legend>
             <div className="flex gap-2 overflow-x-auto pb-2">
               {config.dates.map(d => (
@@ -135,11 +150,11 @@ export default function Checkout({ config, byId, cart, onClose }: {
                   ))}
                 </div>
               )}
-          </fieldset>
+          </fieldset>}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="label" htmlFor="co-name">{t("Nome e cognome")}</label><input id="co-name" className="input" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required /></div>
-            <div><label className="label" htmlFor="co-phone">{t("Telefono")}</label><input id="co-phone" className="input" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="co-name">{t("Nome e cognome")}{dineIn ? ` ${t("(facoltativo)")}` : ""}</label><input id="co-name" className="input" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required={!dineIn} /></div>
+            <div><label className="label" htmlFor="co-phone">{t("Telefono")}{dineIn ? ` ${t("(facoltativo)")}` : ""}</label><input id="co-phone" className="input" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required={!dineIn} /></div>
           </div>
           <div><label className="label" htmlFor="co-email">{t("Email (facoltativa, per la ricevuta)")}</label><input id="co-email" className="input" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></div>
           {channel === "DELIVERY" && (
@@ -148,7 +163,7 @@ export default function Checkout({ config, byId, cart, onClose }: {
               <div><label className="label" htmlFor="co-city">{t("Città")}</label><input id="co-city" className="input" autoComplete="address-level2" value={city} onChange={e => setCity(e.target.value)} /></div>
             </div>
           )}
-          <div><label className="label" htmlFor="co-notes">{t("Note per la cucina o il fattorino (facoltative)")}</label><textarea id="co-notes" className="input" rows={2} maxLength={300} value={notes} onChange={e => setNotes(e.target.value)} /></div>
+          <div><label className="label" htmlFor="co-notes">{dineIn ? t("Note per la cucina (facoltative)") : t("Note per la cucina o il fattorino (facoltative)")}</label><textarea id="co-notes" className="input" rows={2} maxLength={300} value={notes} onChange={e => setNotes(e.target.value)} /></div>
 
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1 h-5 w-5" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
@@ -159,6 +174,7 @@ export default function Checkout({ config, byId, cart, onClose }: {
             <div className="flex justify-between"><span>{t("Prodotti")}</span><span>{money(subtotal)}</span></div>
             {fee > 0 && <div className="flex justify-between"><span>{t("Consegna")}</span><span>{money(fee)}</span></div>}
             <div className="flex justify-between border-t border-black/10 pt-1 text-lg font-bold"><span>{t("Totale")}</span><span>{money(subtotal + fee)}</span></div>
+            {dineIn && <p className="text-black/60">{t("L'ordine arriva in cucina subito dopo il pagamento.")}</p>}
             <p className="text-black/60">{t("Pagamento online con carta")}{config.paymentMode === "simulated" ? t(" (in prova: nessun addebito)") : ""}.</p>
           </div>
 

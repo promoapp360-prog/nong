@@ -32,7 +32,12 @@ describe("sito in inglese", () => {
       ...[...privacy.matchAll(/\["((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\]/g)].flatMap(m => [unescape(m[1]), unescape(m[2])]),
     ];
     const landing = readFileSync(path.join(root, "client/src/pages/Landing.tsx"), "utf8");
-    keys.push(...WEEKDAYS, ...[...landing.matchAll(/\["\d", "((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\]/g)].flatMap(m => [unescape(m[1]), unescape(m[2])]));
+    const menu = readFileSync(path.join(root, "client/src/pages/Menu.tsx"), "utf8");
+    const checkout = readFileSync(path.join(root, "client/src/components/Checkout.tsx"), "utf8");
+    keys.push(...WEEKDAYS,
+      ...[...landing.matchAll(/\["((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\]/g)].flatMap(m => [unescape(m[1]), unescape(m[2])]),
+      ...[...landing.matchAll(/\(\[((?:"[^"]+"(?:, )?)+)\] as const\)/g)].flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1])),
+      ...[...[menu, checkout].flatMap(f => [...f.matchAll(/MODE_LABEL: Record<Mode, string> = \{([^}]+)\}/g)])].flatMap(m => [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1])));
     expect(keys.length).toBeGreaterThanOrEqual(30);
     for (const k of keys) expect(EN[k], k).toBeTruthy();
   });
