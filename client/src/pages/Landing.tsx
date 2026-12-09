@@ -49,9 +49,12 @@ export default function Landing() {
         <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[.13]"
           style={{ backgroundImage: "radial-gradient(circle at 20% 20%, #D9A521 0, transparent 40%), radial-gradient(circle at 90% 80%, #D9A521 0, transparent 35%)" }} />
         <span aria-hidden lang="zh" className="pointer-events-none absolute -right-4 -top-10 select-none text-[16rem] font-bold leading-none text-white/[.06]">福</span>
-        <div className="relative mx-auto max-w-5xl px-4 pb-24 pt-10 sm:pb-28 sm:pt-16">
+        <div className="relative mx-auto grid max-w-5xl items-center gap-6 px-4 pb-24 pt-6 sm:pb-28 sm:pt-12 md:grid-cols-[1.25fr_1fr] md:gap-10">
+          <img src="/images/hero.webp" alt="" aria-hidden width={1024} height={1024} fetchPriority="high"
+            className="h-36 w-full rounded-2xl object-cover object-[50%_8%] shadow-2xl ring-2 ring-gold/60 md:order-last md:h-auto md:max-h-[460px] md:rounded-3xl md:object-center" />
+          <div>
           <p className="text-xs font-semibold tracking-[.3em] text-gold sm:text-sm">{t("CUCINA TRADIZIONALE CINESE")}</p>
-          <h1 className="font-display mt-3 max-w-2xl text-4xl font-bold leading-[1.1] sm:text-6xl">{t("Il sapore della cucina cinese tradizionale, a casa tua")}</h1>
+          <h1 className="font-display mt-3 max-w-2xl text-4xl font-bold leading-[1.1] sm:text-5xl lg:text-6xl">{t("Il sapore della cucina cinese tradizionale, a casa tua")}</h1>
           <p className="mt-4 max-w-xl text-base text-white/85 sm:text-lg">{t("Scegli dal menu, paga online con carta e ritira al locale oppure fatti portare tutto a domicilio.")}</p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => order(st.mode)} className="btn !bg-gold !text-ink !px-7 !font-bold">{accepting || !config ? t("Ordina ora") : t("Guarda il menu")}</button>
@@ -59,6 +62,7 @@ export default function Landing() {
             <InstallButton className="text-sm underline text-white/90" />
           </div>
           {config && !accepting && <p role="status" className="mt-4 text-sm text-white/85">{t("In questo momento non accettiamo ordini online.")}</p>}
+          </div>
         </div>
       </section>
 
