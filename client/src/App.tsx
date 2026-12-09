@@ -1,5 +1,6 @@
 import { Route, Switch } from "wouter";
-import Home from "./pages/Home";
+import Landing from "./pages/Landing";
+import Menu from "./pages/Menu";
 import Payment from "./pages/Payment";
 import OrderStatus from "./pages/OrderStatus";
 import Privacy from "./pages/Privacy";
@@ -12,7 +13,8 @@ export default function App() {
       <Route path="/ordine/:id" component={OrderStatus} />
       <Route path="/privacy" component={Privacy} />
       <Route path="/admin" component={Admin} />
-      <Route component={Home} />
+      <Route path="/menu" component={Menu} />
+      <Route component={Landing} />
     </Switch>
   );
 }

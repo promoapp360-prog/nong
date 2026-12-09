@@ -65,6 +65,14 @@ scripts/  seed
 tests/    test (database PostgreSQL reale in memoria con PGlite)
 ```
 
+## Pagine del sito
+- `/` home: presentazione, come funziona, piatti scelti, **Chi siamo**, orari e contatti (presi dalle Impostazioni), pulsante «Ordina ora».
+- `/menu` menu e ordine. `/privacy` informativa. `/admin` area riservata (link «Area riservata» nel footer di ogni pagina).
+- **Chi siamo**: il testo si scrive da Admin > Impostazioni (italiano e inglese). Se è vuoto, il sito mostra un testo generico: da sostituire con quello della cliente.
+
+## App installabile (PWA)
+Il sito si può installare sul telefono: su Android/Chrome compare il pulsante «Installa l'app» (home e footer), su iPhone si usa Condividi > «Aggiungi alla schermata Home». Funziona solo con il sito pubblicato in HTTPS. File in `client/public/` (`manifest.webmanifest`, `sw.js`, `icons/`). Le icone attuali sono provvisorie (sigla NJ): per cambiarle sostituire i quattro PNG in `client/public/icons/` con il logo della cliente, stessi nomi e dimensioni (192, 512, 512 maskable con margine di sicurezza, 180). Il service worker non salva mai gli ordini né le chiamate `/api`; senza rete mostra l'ultima pagina vista. Quando si cambia l'app, per forzare l'aggiornamento della copia salvata aumentare `VERSION` in `sw.js`.
+
 ## Lingue
 Il sito clienti è in italiano e inglese. Le traduzioni dei piatti (`shared/menu-en.ts`) vanno fatte controllare dalla cliente, soprattutto per i piatti tipici. I testi dell'interfaccia sono in `client/src/lib/i18n.tsx` e un test impedisce di aggiungere un testo senza la traduzione inglese. Zona di consegna e note dalle Impostazioni restano nella lingua in cui vengono scritte.
 

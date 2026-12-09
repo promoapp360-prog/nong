@@ -47,7 +47,7 @@ export default function Payment() {
             <p className="border-t border-black/10 pt-2 text-xl font-bold">{t("Totale {total}", { total: money(order.totalCents) })}</p>
           </div>
         )}
-        {expired && <p className="mt-4 rounded-xl bg-gold/20 p-3">{t("Questo ordine è scaduto o è stato annullato.")} <a className="underline" href="/">{t("Torna al menu")}</a>{t(" per rifarlo.")}</p>}
+        {expired && <p className="mt-4 rounded-xl bg-gold/20 p-3">{t("Questo ordine è scaduto o è stato annullato.")} <a className="underline" href="/menu">{t("Torna al menu")}</a>{t(" per rifarlo.")}</p>}
         {order && !expired && order.paymentProvider === "SIMULATED" && (
           <div className="mt-4 rounded-2xl border-2 border-dashed border-gold p-4">
             <p className="font-semibold">{t("Pagamento di prova")}</p>

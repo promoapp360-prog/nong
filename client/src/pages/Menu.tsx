@@ -36,7 +36,7 @@ function ProductRow({ p, qty, setQty }: { p: Product; qty: number; setQty: (id: 
   );
 }
 
-export default function Home() {
+export default function Menu() {
   const { t, money, name, error: errText } = useI18n();
   const [menu, setMenu] = useState<MenuCategory[] | null>(null);
   const [config, setConfig] = useState<AppConfig | null>(null);

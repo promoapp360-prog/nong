@@ -23,6 +23,9 @@ export const settingsSchema = z.object({
     phone: z.string().max(40),
     address: z.string().max(200),
     deliveryAreaNote: z.string().max(300),
+    // Testo «Chi siamo» (italiano e inglese). Se vuoto, il sito mostra un testo generico.
+    about: z.string().max(1200).default(""),
+    aboutEn: z.string().max(1200).default(""),
   }),
 });
 export type Settings = z.infer<typeof settingsSchema>;
@@ -45,5 +48,5 @@ export const DEFAULT_SETTINGS: Settings = {
   deliveryLeadMinutes: 45,
   daysAhead: 2,
   hours: [lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening],
-  restaurant: { name: "Nong Jia Le", phone: "", address: "", deliveryAreaNote: "" },
+  restaurant: { name: "Nong Jia Le", phone: "", address: "", deliveryAreaNote: "", about: "", aboutEn: "" },
 };

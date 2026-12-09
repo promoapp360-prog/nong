@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { EN, EN_ERR } from "../client/src/lib/i18n";
+import { WEEKDAYS } from "../shared/settings";
 
 const root = path.resolve(import.meta.dirname, "..");
 const walk = (dir: string): string[] => readdirSync(dir).flatMap(f => {
@@ -30,7 +31,9 @@ describe("sito in inglese", () => {
       ...[...status.matchAll(/(?:PENDING|PAID|FAILED|REFUNDED): "([^"]+)"/g)].map(m => m[1]),
       ...[...privacy.matchAll(/\["((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\]/g)].flatMap(m => [unescape(m[1]), unescape(m[2])]),
     ];
-    expect(keys.length).toBeGreaterThanOrEqual(18);
+    const landing = readFileSync(path.join(root, "client/src/pages/Landing.tsx"), "utf8");
+    keys.push(...WEEKDAYS, ...[...landing.matchAll(/\["\d", "((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"\]/g)].flatMap(m => [unescape(m[1]), unescape(m[2])]));
+    expect(keys.length).toBeGreaterThanOrEqual(30);
     for (const k of keys) expect(EN[k], k).toBeTruthy();
   });
   it("i segnaposto {nome} sono gli stessi in italiano e in inglese", () => {

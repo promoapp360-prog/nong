@@ -195,6 +195,10 @@ function SettingsForm() {
             <label className="label">{{ name: "Nome", phone: "Telefono", address: "Indirizzo", deliveryAreaNote: "Zona di consegna (es. «Solo Milano, entro 3 km»)" }[k]}</label>
             <input className="input" value={s.restaurant[k]} onChange={e => set("restaurant", { ...s.restaurant, [k]: e.target.value })} />
           </div>))}
+        <div className="sm:col-span-2"><label className="label">Chi siamo (italiano) — se vuoto, il sito mostra un testo generico</label>
+          <textarea className="input min-h-28" maxLength={1200} value={s.restaurant.about} onChange={e => set("restaurant", { ...s.restaurant, about: e.target.value })} /></div>
+        <div className="sm:col-span-2"><label className="label">Chi siamo (inglese) — se vuoto, per l'inglese si usa il testo generico</label>
+          <textarea className="input min-h-28" maxLength={1200} value={s.restaurant.aboutEn} onChange={e => set("restaurant", { ...s.restaurant, aboutEn: e.target.value })} /></div>
       </div>
       {msg && <p role="status" className="text-sm font-medium">{msg}</p>}
       <button className="btn btn-primary w-full sm:w-auto">Salva impostazioni</button>

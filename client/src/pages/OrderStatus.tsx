@@ -70,7 +70,7 @@ export default function OrderStatus() {
               {order.notes && <p>{t("Note: {notes}", { notes: order.notes })}</p>}
             </div>
             <p className="mt-4 text-center text-sm text-black/60">{t("Questa pagina si aggiorna da sola. Conserva il link per seguire l'ordine.")}</p>
-            <Link href="/" className="btn btn-ghost mt-3 w-full">{t("Torna al menu")}</Link>
+            <Link href="/menu" className="btn btn-ghost mt-3 w-full">{t("Torna al menu")}</Link>
           </>
         )}
       </Page>

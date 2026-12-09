@@ -26,7 +26,11 @@ const server = http.createServer(app);
 if (isProd) {
   const dir = path.resolve(import.meta.dirname, "public");
   if (!fs.existsSync(dir)) throw new Error("Cartella dist/public mancante: esegui `npm run build`.");
-  app.use(express.static(dir, { index: false, maxAge: "1h" }));
+  app.use(express.static(dir, {
+    index: false, maxAge: "1h",
+    // Il service worker e il manifest vanno sempre riletti, così gli aggiornamenti arrivano subito.
+    setHeaders: (res, file) => { if (/(sw\.js|manifest\.webmanifest)$/.test(file)) res.setHeader("Cache-Control", "no-cache"); },
+  }));
   app.get("*", (_req, res) => res.sendFile(path.join(dir, "index.html")));
 } else {
   // Sviluppo: Vite gira come middleware dentro Express, così si espone una sola porta.
