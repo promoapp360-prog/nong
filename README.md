@@ -1,0 +1,69 @@
+# Nong Jia Le · ordini online
+
+Web app per il ristorante cinese **Nong Jia Le**: la cliente ordina dal telefono con **ritiro** o **consegna a domicilio**, sceglie l'orario e **paga con carta online**. In cucina c'è un'area riservata con gli ordini in tempo reale, la stampa della comanda, la gestione del menu (piatti esauriti, prezzi) e le impostazioni (orari, costo consegna, minimo ordine).
+
+## Stato dei pagamenti
+
+| Modalità | Cosa fa |
+|---|---|
+| `PAYMENTS_MODE=simulated` (**predefinita**) | Pagina di prova con i pulsanti "pagamento riuscito / carta rifiutata". Nessun addebito, nessun dato di carta. Ogni pagina mostra la fascia "MODALITÀ PROVA". |
+| `PAYMENTS_MODE=stripe` | Stripe Checkout (pagina di pagamento ospitata da Stripe). L'ordine diventa "pagato" **solo** quando arriva il webhook firmato di Stripe e l'importo coincide con quello calcolato dal server. |
+
+Il codice Stripe è scritto e provato con test automatici (firma del webhook, importi, doppi invii), ma **non è ancora stato collaudato con un vero conto Stripe**: va fatta almeno una prova in modalità test prima di aprire al pubblico (vedi sotto).
+
+### Collegare Stripe (quando la cliente ha il conto)
+1. Nel conto Stripe **della cliente**: Sviluppatori → Chiavi API → copia la chiave segreta (`sk_test_…` per provare, poi `sk_live_…`).
+2. Sviluppatori → Webhook → aggiungi l'endpoint `https://<dominio-del-sito>/api/stripe/webhook` con gli eventi `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`. Copia il "segreto di firma" (`whsec_…`).
+3. Nei Secrets di Replit imposta `PAYMENTS_MODE=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `PUBLIC_BASE_URL` (https, senza slash finale) e riavvia/ripubblica.
+4. Prova un ordine con la carta di test `4242 4242 4242 4242` e verifica che compaia "Pagato" in Gestione.
+5. Solo dopo passa alle chiavi `live`.
+
+I **rimborsi** di ordini annullati dopo il pagamento si fanno dalla dashboard Stripe (l'app lo segnala con un avviso).
+
+## Cosa va confermato con la cliente prima di aprire al pubblico
+Questi valori sono **segnaposto** e si cambiano da *Gestione → Impostazioni*:
+- orari di apertura (di partenza: tutti i giorni 11:30–14:30 e 18:30–22:30);
+- costo consegna (3,00 €), minimo consegna (15,00 €), zona di consegna;
+- telefono e indirizzo del locale (compaiono anche nell'informativa privacy);
+- allergeni dei piatti (nessuno è stato assegnato), descrizioni e foto;
+- testo dell'informativa privacy (da far rivedere: indicare ragione sociale e P.IVA del titolare).
+
+## Menu
+Il menu è stato trascritto dalla pagina pubblica attuale (26 categorie, 161 voci, 6 in evidenza "Scelto per te"). Corretti i refusi evidenti; "Maiale in salsa agrodolce" (presente due volte) è inserito una volta sola; il coperto non è incluso (vale solo al tavolo).
+
+## Come funziona
+- Il prezzo di ogni ordine è **ricalcolato dal server**: il browser non può alterare gli importi.
+- Fasce orarie ogni 15 minuti con preavviso minimo (ritiro 25 min, consegna 45 min) e limite di 6 ordini per fascia (tutto modificabile).
+- Un ordine non pagato libera la fascia dopo 35 minuti e non arriva mai in cucina.
+- Un doppio tocco su "Paga" non crea due ordini.
+
+## Comandi
+```
+npm install        # dipendenze
+npm run db:push    # crea/aggiorna le tabelle (serve DATABASE_URL)
+npm run seed       # inserisce il menu e crea l'accesso admin (ADMIN_EMAIL / ADMIN_PASSWORD)
+npm run dev        # sviluppo (porta 5000)
+npm run build      # compila client e server in dist/
+npm run start      # produzione
+npm run check      # controllo dei tipi
+npm test           # test automatici
+```
+`npm run seed` non sovrascrive un menu già presente (quindi le modifiche fatte da Gestione sono al sicuro); aggiorna invece la password admin.
+
+## Secrets (Replit → Secrets)
+Vedi `.env.example`. Obbligatori: `DATABASE_URL` (impostato da Replit con PostgreSQL), `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. Per Stripe: vedi sopra.
+
+## Deploy
+Replit **Autoscale**: l'app si spegne quando nessuno la usa e non servono processi sempre attivi. Porta `PORT` (5000), host `0.0.0.0`, controllo salute `GET /api/health`. Fuso orario di tutti gli orari: Europe/Rome.
+
+## Struttura
+```
+client/   interfaccia React + Vite + Tailwind (clienti e area gestione su /admin)
+server/   Express, rotte, pagamenti (simulato e Stripe), servizi
+shared/   schema Drizzle, validazioni, logica orari e menu
+scripts/  seed
+tests/    test (database PostgreSQL reale in memoria con PGlite)
+```
+
+## Fase 2 (non inclusa)
+Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal personale, foto dei piatti, rimborsi automatici da Stripe, più lingue.

@@ -1,0 +1,79 @@
+import { useEffect, useState } from "react";
+import { Link, useParams } from "wouter";
+import { formatEUR } from "@shared/money";
+import { PAYMENT_LABEL } from "@shared/order";
+import { api, dateTimeIT, type AppConfig, type PublicOrder } from "@/lib/api";
+import { clearStoredCart } from "@/lib/cart";
+import { Brand, Footer, Page, TestBanner } from "@/components/Layout";
+
+const STEPS = [["NEW", "Ricevuto"], ["PREPARING", "In preparazione"], ["READY", "Pronto"], ["COMPLETED", "Completato"]] as const;
+
+export default function OrderStatus() {
+  const { id } = useParams<{ id: string }>();
+  const token = new URLSearchParams(window.location.search).get("t") ?? "";
+  const [order, setOrder] = useState<PublicOrder | null>(null);
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let stop = false;
+    const load = () => api<PublicOrder>(`/api/orders/${id}?t=${encodeURIComponent(token)}`).then(o => {
+      if (stop) return; setOrder(o); if (o.paymentStatus === "PAID") clearStoredCart();
+    }).catch(e => { if (!stop) setError(e.message); });
+    load(); api<AppConfig>("/api/config").then(setConfig).catch(() => {});
+    const t = setInterval(load, 10000);
+    return () => { stop = true; clearInterval(t); };
+  }, [id, token]);
+
+  const idx = order ? STEPS.findIndex(s => s[0] === order.status) : -1;
+  const cancelled = order?.status === "CANCELLED";
+  const waiting = order?.status === "AWAITING_PAYMENT";
+  const phone = config?.settings.restaurant.phone;
+
+  return (
+    <>
+      <TestBanner mode={config?.paymentMode} />
+      <Brand small />
+      <Page narrow>
+        {error && <p role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}
+        {order && (
+          <>
+            <h2 className="mt-6 text-2xl font-bold">Ordine n. {order.number}</h2>
+            <p className="text-black/70">{order.channel === "PICKUP" ? "Ritiro" : "Consegna"} · {dateTimeIT(order.scheduledFor)}</p>
+
+            {cancelled && <p role="status" className="mt-4 rounded-xl bg-red-50 p-4 text-red-800">Ordine annullato{order.paymentStatus === "REFUNDED" ? ": l'importo è stato rimborsato." : "."}{phone ? ` Per informazioni chiama il ${phone}.` : ""}</p>}
+            {waiting && (
+              <div role="status" className="mt-4 rounded-xl bg-gold/20 p-4">
+                <p className="font-semibold">In attesa del pagamento</p>
+                <p className="text-sm">L'ordine arriva in cucina solo dopo il pagamento.</p>
+                <Link className="btn btn-primary mt-3 w-full" href={`/pagamento/${order.id}?t=${token}`}>Completa il pagamento</Link>
+              </div>
+            )}
+            {!cancelled && !waiting && (
+              <ol className="mt-4 grid grid-cols-4 gap-1 text-center text-xs" aria-label="Stato dell'ordine">
+                {STEPS.map(([k, label], i) => (
+                  <li key={k} aria-current={i === idx ? "step" : undefined}>
+                    <div className={`mx-auto mb-1 h-2 rounded-full ${i <= idx ? "bg-brand" : "bg-black/15"}`} />
+                    <span className={i === idx ? "font-bold" : "text-black/60"}>{label}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            <div className="card mt-4 space-y-2 p-4 text-sm">
+              <ul>{order.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.quantity} × {i.name}</span><span>{formatEUR(i.unitCents * i.quantity)}</span></li>)}</ul>
+              {order.deliveryFeeCents > 0 && <p className="flex justify-between"><span>Consegna</span><span>{formatEUR(order.deliveryFeeCents)}</span></p>}
+              <p className="flex justify-between border-t border-black/10 pt-2 text-lg font-bold"><span>Totale</span><span>{formatEUR(order.totalCents)}</span></p>
+              <p className="text-black/60">Pagamento: {PAYMENT_LABEL[order.paymentStatus] ?? order.paymentStatus}{order.paymentProvider === "SIMULATED" ? " (simulato)" : ""}</p>
+              {order.address && <p>Consegna a: {order.address}, {order.city}</p>}
+              {order.notes && <p>Note: {order.notes}</p>}
+            </div>
+            <p className="mt-4 text-center text-sm text-black/60">Questa pagina si aggiorna da sola. Conserva il link per seguire l'ordine.</p>
+            <Link href="/" className="btn btn-ghost mt-3 w-full">Torna al menu</Link>
+          </>
+        )}
+      </Page>
+      <Footer />
+    </>
+  );
+}

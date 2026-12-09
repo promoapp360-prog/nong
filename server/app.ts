@@ -1,0 +1,228 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import session from "express-session";
+import bcrypt from "bcryptjs";
+import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { z } from "zod";
+import { adminUsers, categories, orderItems, orders, products } from "@shared/schema";
+import { orderInputSchema } from "@shared/order";
+import { settingsSchema } from "@shared/settings";
+import { selectableDates } from "@shared/slots";
+import type { Db } from "./db";
+import { handleStripeEvent, startPayment, verifyStripeSignature, type PaymentConfig } from "./payments";
+import {
+  HttpError, changeStatus, createOrder, expireStale, getSettings, loadMenu, orderWithItems,
+  markPaid, saveSettings, slotsFor,
+} from "./services";
+
+export type AppOptions = {
+  db: Db;
+  payments: PaymentConfig;
+  sessionStore?: session.Store;
+  sessionSecret: string;
+  secureCookies?: boolean;
+  now?: () => Date;
+  fetchImpl?: Parameters<typeof startPayment>[3];
+  orderRateLimit?: number; // ordini per IP ogni 10 minuti
+};
+
+declare module "express-session" { interface SessionData { adminId?: number; email?: string } }
+
+const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) =>
+  (req: Request, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
+
+/** Limitatore semplice in memoria (sufficiente per un singolo processo). */
+function limiter(max: number, windowMs: number) {
+  const hits = new Map<string, { n: number; reset: number }>();
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const key = req.ip || "x"; const t = Date.now();
+    const h = hits.get(key);
+    if (!h || h.reset < t) hits.set(key, { n: 1, reset: t + windowMs });
+    else if (++h.n > max) return next(new HttpError(429, "Troppe richieste. Riprova tra qualche minuto."));
+    if (hits.size > 5000) for (const [k, v] of hits) if (v.reset < t) hits.delete(k);
+    next();
+  };
+}
+
+const publicOrder = (data: NonNullable<Awaited<ReturnType<typeof orderWithItems>>>) => ({
+  id: data.order.id, number: data.order.number, channel: data.order.channel, status: data.order.status,
+  paymentStatus: data.order.paymentStatus, paymentProvider: data.order.paymentProvider,
+  paymentUrl: data.order.status === "AWAITING_PAYMENT" && data.order.paymentStatus === "PENDING" ? data.order.paymentUrl : null,
+  customerName: data.order.customerName, address: data.order.address, city: data.order.city,
+  scheduledFor: data.order.scheduledFor, subtotalCents: data.order.subtotalCents,
+  deliveryFeeCents: data.order.deliveryFeeCents, totalCents: data.order.totalCents, notes: data.order.notes,
+  items: data.items.map(i => ({ name: i.name, unitCents: i.unitCents, quantity: i.quantity })),
+});
+
+async function authorizedOrder(db: Db, req: Request) {
+  const data = await orderWithItems(db, String(req.params.id));
+  const token = String(req.query.t ?? req.body?.token ?? "");
+  if (!data || token.length < 10 || token !== data.order.publicToken) throw new HttpError(404, "Ordine non trovato");
+  return data;
+}
+
+export function createApp(opts: AppOptions) {
+  const { db, payments } = opts;
+  const now = opts.now ?? (() => new Date());
+  const app = express();
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    next();
+  });
+
+  app.get("/api/health", (_req, res) => { res.json({ ok: true }); });
+
+  // Il webhook Stripe richiede il corpo grezzo per verificare la firma: va registrato PRIMA di express.json().
+  app.post("/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), wrap(async (req, res) => {
+    if (payments.mode !== "stripe") throw new HttpError(404, "Non attivo");
+    if (!verifyStripeSignature(req.body, req.header("stripe-signature"), payments.webhookSecret))
+      throw new HttpError(400, "Firma non valida");
+    const event = JSON.parse((req.body as Buffer).toString("utf8"));
+    res.json({ received: true, result: await handleStripeEvent(db, event, now()) });
+  }));
+
+  app.use(express.json({ limit: "100kb" }));
+  app.use(session({
+    store: opts.sessionStore, secret: opts.sessionSecret, name: "nong_admin", resave: false, saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: "lax", secure: !!opts.secureCookies, maxAge: 12 * 3600 * 1000 },
+  }));
+
+  // ── Pubblico ──────────────────────────────────────────
+  app.get("/api/config", wrap(async (_req, res) => {
+    const s = await getSettings(db);
+    res.json({ paymentMode: payments.mode, settings: s, dates: selectableDates(s, now()) });
+  }));
+  app.get("/api/menu", wrap(async (_req, res) => { res.json(await loadMenu(db)); }));
+
+  app.get("/api/slots", wrap(async (req, res) => {
+    const q = z.object({ channel: z.enum(["PICKUP", "DELIVERY"]), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(req.query);
+    if (!q.success) throw new HttpError(400, "Parametri non validi");
+    const s = await getSettings(db);
+    if (!selectableDates(s, now()).includes(q.data.date)) return res.json([]);
+    res.json(await slotsFor(db, q.data.channel, q.data.date, now()));
+  }));
+
+  app.post("/api/orders", limiter(opts.orderRateLimit ?? 15, 10 * 60000), wrap(async (req, res) => {
+    const parsed = orderInputSchema.safeParse(req.body);
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Dati non validi");
+    const provider = payments.mode === "stripe" ? "STRIPE" : "SIMULATED";
+    const { order, created } = await createOrder(db, parsed.data, provider, now());
+    if (!created) return res.json({ id: order.id, token: order.publicToken, redirectUrl: order.paymentUrl ?? `/pagamento/${order.id}?t=${order.publicToken}` });
+    const data = (await orderWithItems(db, order.id))!;
+    try {
+      const started = await startPayment(payments, data.order, data.items, opts.fetchImpl);
+      await db.update(orders).set({ paymentRef: started.ref, paymentUrl: started.redirectUrl }).where(eq(orders.id, order.id));
+      res.status(201).json({ id: order.id, token: order.publicToken, redirectUrl: started.redirectUrl });
+    } catch (e) {
+      await db.update(orders).set({ status: "CANCELLED", paymentStatus: "FAILED", updatedAt: now() }).where(eq(orders.id, order.id));
+      throw e;
+    }
+  }));
+
+  app.get("/api/orders/:id", wrap(async (req, res) => { res.json(publicOrder(await authorizedOrder(db, req))); }));
+
+  // Solo con PAYMENTS_MODE=simulated: nessun addebito, nessun dato di carta.
+  app.post("/api/orders/:id/simulate-payment", wrap(async (req, res) => {
+    if (payments.mode !== "simulated") throw new HttpError(404, "Non disponibile");
+    const body = z.object({ outcome: z.enum(["success", "failure"]) }).safeParse(req.body);
+    if (!body.success) throw new HttpError(400, "Richiesta non valida");
+    const data = await authorizedOrder(db, req);
+    if (data.order.paymentProvider !== "SIMULATED") throw new HttpError(404, "Non disponibile");
+    if (data.order.status !== "AWAITING_PAYMENT") {
+      if (data.order.paymentStatus === "PAID") return res.json({ ok: true, already: true });
+      throw new HttpError(409, "Ordine scaduto o annullato. Rifai l'ordine.");
+    }
+    if (body.data.outcome === "failure") return res.status(402).json({ ok: false, message: "Carta rifiutata (simulazione). Puoi riprovare." });
+    await markPaid(db, data.order.id, `SIM-${data.order.number}`, now());
+    res.json({ ok: true });
+  }));
+
+  // ── Admin ─────────────────────────────────────────────
+  const loginLimit = limiter(10, 15 * 60000);
+  app.post("/api/admin/login", loginLimit, wrap(async (req, res) => {
+    const b = z.object({ email: z.string().email(), password: z.string().min(1).max(200) }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Email o password non valide");
+    const [u] = await db.select().from(adminUsers).where(eq(adminUsers.email, b.data.email.toLowerCase()));
+    const ok = u ? await bcrypt.compare(b.data.password, u.passwordHash) : await bcrypt.compare(b.data.password, "$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali");
+    if (!u || !ok) throw new HttpError(401, "Email o password errate");
+    await new Promise<void>((resolve, reject) => req.session.regenerate(e => e ? reject(e) : resolve()));
+    req.session.adminId = u.id; req.session.email = u.email;
+    res.json({ ok: true, email: u.email });
+  }));
+  app.post("/api/admin/logout", (req, res) => { req.session.destroy(() => res.json({ ok: true })); });
+  app.get("/api/admin/me", (req, res) => {
+    if (!req.session.adminId) return res.status(401).json({ error: "Non autenticato" });
+    res.json({ email: req.session.email });
+  });
+
+  const admin = express.Router();
+  admin.use((req, _res, next) => {
+    if (!req.session.adminId) return next(new HttpError(401, "Non autenticato"));
+    // Difesa CSRF: le modifiche accettano solo JSON (i form cross-site non possono inviarlo senza preflight).
+    if (req.method !== "GET" && !req.is("application/json")) return next(new HttpError(415, "Richiesta non valida"));
+    next();
+  });
+
+  admin.get("/orders", wrap(async (req, res) => {
+    await expireStale(db, now());
+    const scope = req.query.scope === "done" ? "done" : "open";
+    const since = new Date(now().getTime() - 3 * 86400000);
+    const rows = await db.select().from(orders).where(scope === "open"
+      ? or(inArray(orders.status, ["NEW", "PREPARING", "READY"]), and(eq(orders.status, "CANCELLED"), eq(orders.paymentStatus, "PAID")))
+      : and(inArray(orders.status, ["COMPLETED", "CANCELLED"]), gte(orders.createdAt, since)))
+      .orderBy(scope === "open" ? asc(orders.scheduledFor) : desc(orders.createdAt)).limit(200);
+    const items = rows.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id)) : [];
+    res.json(rows.map(o => ({ ...o, publicToken: undefined, items: items.filter(i => i.orderId === o.id) })));
+  }));
+  admin.post("/orders/:id/status", wrap(async (req, res) => {
+    const b = z.object({ status: z.enum(["PREPARING", "READY", "COMPLETED", "CANCELLED"]) }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Stato non valido");
+    const r = await changeStatus(db, String(req.params.id), b.data.status, now());
+    res.json({ ok: true, status: r.order.status, paymentStatus: r.order.paymentStatus, refundNeeded: r.refundNeeded });
+  }));
+
+  admin.get("/products", wrap(async (_req, res) => {
+    const cats = await db.select().from(categories).orderBy(asc(categories.position));
+    const prods = await db.select().from(products).orderBy(asc(products.position), asc(products.id));
+    res.json({ categories: cats, products: prods });
+  }));
+  const productPatch = z.object({
+    name: z.string().trim().min(1).max(160).optional(), description: z.string().trim().max(400).nullable().optional(),
+    priceCents: z.number().int().min(0).max(1_000_000).optional(), available: z.boolean().optional(),
+    popular: z.boolean().optional(), imageUrl: z.string().url().max(500).nullable().optional(),
+    allergens: z.array(z.string().trim().min(1).max(40)).max(14).optional(),
+  });
+  admin.patch("/products/:id", wrap(async (req, res) => {
+    const b = productPatch.safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Dati prodotto non validi");
+    const [row] = await db.update(products).set(b.data).where(eq(products.id, Number(req.params.id))).returning();
+    if (!row) throw new HttpError(404, "Prodotto non trovato");
+    res.json(row);
+  }));
+  admin.post("/products", wrap(async (req, res) => {
+    const b = productPatch.extend({ categoryId: z.number().int(), name: z.string().trim().min(1).max(160), priceCents: z.number().int().min(0).max(1_000_000) }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Dati prodotto non validi");
+    const [row] = await db.insert(products).values({ ...b.data, position: 999 }).returning();
+    res.status(201).json(row);
+  }));
+
+  admin.get("/settings", wrap(async (_req, res) => { res.json(await getSettings(db)); }));
+  admin.put("/settings", wrap(async (req, res) => {
+    const b = settingsSchema.safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Impostazioni non valide: " + (b.error.issues[0]?.path.join(".") ?? ""));
+    await saveSettings(db, b.data);
+    res.json(b.data);
+  }));
+  app.use("/api/admin", admin);
+
+  app.use("/api", (_req, _res, next) => next(new HttpError(404, "Non trovato")));
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: "Errore interno. Riprova." });
+  });
+  return app;
+}

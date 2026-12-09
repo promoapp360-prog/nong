@@ -1,0 +1,171 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { and, asc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { adminUsers, categories, orderItems, orders, products, settings as settingsTable } from "@shared/schema";
+import { DEFAULT_SETTINGS, settingsSchema, type Settings } from "@shared/settings";
+import { isValidSlot, slotsForDate, type Channel } from "@shared/slots";
+import { addDays, romeToDate } from "@shared/time";
+import { MENU, slugify } from "@shared/menu-data";
+import type { OrderInput } from "@shared/order";
+import type { Db } from "./db";
+
+export class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+/** Un ordine non pagato libera la fascia oraria dopo questo tempo. */
+export const HOLD_MINUTES = 35;
+
+// ── Impostazioni ─────────────────────────────────────────
+export async function getSettings(db: Db): Promise<Settings> {
+  const [row] = await db.select().from(settingsTable).where(eq(settingsTable.key, "app"));
+  if (!row) return DEFAULT_SETTINGS;
+  const parsed = settingsSchema.safeParse({ ...DEFAULT_SETTINGS, ...(row.value as object) });
+  return parsed.success ? parsed.data : DEFAULT_SETTINGS;
+}
+export async function saveSettings(db: Db, value: Settings) {
+  await db.insert(settingsTable).values({ key: "app", value }).onConflictDoUpdate({ target: settingsTable.key, set: { value } });
+}
+
+// ── Fasce orarie ─────────────────────────────────────────
+type Tx = Pick<Db, "select" | "insert" | "update" | "execute">;
+
+export async function bookedBySlot(db: Tx, from: Date, to: Date, now: Date) {
+  const stale = new Date(now.getTime() - HOLD_MINUTES * 60000);
+  const rows = await db.select({ at: orders.scheduledFor }).from(orders).where(and(
+    gte(orders.scheduledFor, from), lt(orders.scheduledFor, to),
+    ne(orders.status, "CANCELLED"),
+    or(ne(orders.status, "AWAITING_PAYMENT"), gte(orders.createdAt, stale)),
+  ));
+  const map = new Map<string, number>();
+  for (const r of rows) { const k = r.at.toISOString(); map.set(k, (map.get(k) ?? 0) + 1); }
+  return map;
+}
+
+export async function slotsFor(db: Db, channel: Channel, date: string, now: Date) {
+  const s = await getSettings(db);
+  if (!s.acceptingOrders || (channel === "PICKUP" ? !s.pickupEnabled : !s.deliveryEnabled)) return [];
+  const booked = await bookedBySlot(db, romeToDate(date, "00:00"), romeToDate(addDays(date, 1), "00:00"), now);
+  return slotsForDate(s, channel, date, now, booked);
+}
+
+// ── Menu ─────────────────────────────────────────────────
+export async function loadMenu(db: Db) {
+  const cats = await db.select().from(categories).orderBy(asc(categories.position), asc(categories.id));
+  const prods = await db.select().from(products).orderBy(asc(products.position), asc(products.id));
+  return cats.map(c => ({ ...c, products: prods.filter(p => p.categoryId === c.id) })).filter(c => c.products.length > 0);
+}
+
+export async function seedMenu(db: Db) {
+  const existing = await db.select({ id: categories.id }).from(categories).limit(1);
+  if (existing.length) return false;
+  for (const [ci, cat] of MENU.entries()) {
+    const [row] = await db.insert(categories).values({ name: cat.name, slug: slugify(cat.name), position: ci }).returning();
+    await db.insert(products).values(cat.items.map(([name, euro, star], i) => ({
+      categoryId: row.id, name, priceCents: Math.round(euro * 100), popular: !!star, position: i,
+    })));
+  }
+  return true;
+}
+
+export async function ensureAdmin(db: Db, email: string, passwordHash: string) {
+  await db.insert(adminUsers).values({ email: email.toLowerCase(), passwordHash })
+    .onConflictDoUpdate({ target: adminUsers.email, set: { passwordHash } });
+}
+
+// ── Ordini ───────────────────────────────────────────────
+export type CreatedOrder = typeof orders.$inferSelect;
+
+export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATED" | "STRIPE", now: Date) {
+  const s = await getSettings(db);
+  if (!s.acceptingOrders) throw new HttpError(409, "In questo momento non accettiamo ordini online.");
+  if (input.channel === "PICKUP" ? !s.pickupEnabled : !s.deliveryEnabled)
+    throw new HttpError(409, input.channel === "PICKUP" ? "Il ritiro non è disponibile." : "La consegna non è disponibile.");
+  const at = new Date(input.scheduledFor);
+
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(7001)`); // evita sforamenti di capienza con ordini simultanei
+    const [dup] = await tx.select().from(orders).where(eq(orders.idempotencyKey, input.idempotencyKey));
+    if (dup) return { order: dup, created: false };
+
+    const ids = [...new Set(input.items.map(i => i.productId))];
+    const prods = await tx.select().from(products).where(inArray(products.id, ids));
+    const byId = new Map(prods.map(p => [p.id, p]));
+    const lines = input.items.map(i => {
+      const p = byId.get(i.productId);
+      if (!p) throw new HttpError(400, "Un prodotto del carrello non esiste più. Aggiorna il menu.");
+      if (!p.available) throw new HttpError(409, `"${p.name}" non è al momento disponibile.`);
+      return { p, quantity: i.quantity };
+    });
+    const subtotal = lines.reduce((t, l) => t + l.p.priceCents * l.quantity, 0);
+    const min = input.channel === "DELIVERY" ? s.minDeliveryCents : s.minPickupCents;
+    if (subtotal < min) throw new HttpError(422, `L'ordine minimo è di ${(min / 100).toFixed(2).replace(".", ",")} €.`);
+    const fee = input.channel === "DELIVERY" ? s.deliveryFeeCents : 0;
+
+    const booked = await bookedBySlot(tx as unknown as Tx, new Date(at.getTime() - 1), new Date(at.getTime() + 1), now);
+    if (!isValidSlot(s, input.channel, at, now, booked))
+      throw new HttpError(409, "L'orario scelto non è più disponibile. Scegline un altro.");
+
+    const [order] = await tx.insert(orders).values({
+      id: randomUUID(), publicToken: randomBytes(18).toString("hex"), idempotencyKey: input.idempotencyKey,
+      channel: input.channel, customerName: input.customerName, phone: input.phone,
+      email: input.email || null, address: input.channel === "DELIVERY" ? input.address : null,
+      city: input.channel === "DELIVERY" ? input.city : null, notes: input.notes || null,
+      scheduledFor: at, subtotalCents: subtotal, deliveryFeeCents: fee, totalCents: subtotal + fee,
+      paymentProvider: provider, createdAt: now, updatedAt: now,
+    }).returning();
+    await tx.insert(orderItems).values(lines.map(l => ({
+      orderId: order.id, productId: l.p.id, name: l.p.name, unitCents: l.p.priceCents, quantity: l.quantity,
+    })));
+    return { order, created: true };
+  });
+}
+
+export async function orderWithItems(db: Db, id: string) {
+  const [order] = await db.select().from(orders).where(eq(orders.id, id));
+  if (!order) return null;
+  const items = await db.select().from(orderItems).where(eq(orderItems.orderId, id)).orderBy(asc(orderItems.id));
+  return { order, items };
+}
+
+/** Segna pagato una sola volta (idempotente): la riga passa da PENDING a PAID in un'unica UPDATE. */
+export async function markPaid(db: Db, orderId: string, ref: string | null, now: Date) {
+  const rows = await db.update(orders).set({
+    paymentStatus: "PAID", paidAt: now, updatedAt: now, ...(ref ? { paymentRef: ref } : {}),
+    status: sql`case when ${orders.status} = 'AWAITING_PAYMENT' then 'NEW' else ${orders.status} end`,
+  }).where(and(eq(orders.id, orderId), eq(orders.paymentStatus, "PENDING"))).returning();
+  return rows[0] ?? null;
+}
+
+export async function markPaymentFailed(db: Db, orderId: string, now: Date) {
+  const rows = await db.update(orders).set({ paymentStatus: "FAILED", status: "CANCELLED", updatedAt: now })
+    .where(and(eq(orders.id, orderId), eq(orders.paymentStatus, "PENDING"), eq(orders.status, "AWAITING_PAYMENT"))).returning();
+  return rows[0] ?? null;
+}
+
+/** Libera gli ordini mai pagati scaduti. Richiamata quando si legge la lista ordini. */
+export async function expireStale(db: Db, now: Date) {
+  const stale = new Date(now.getTime() - HOLD_MINUTES * 60000);
+  await db.update(orders).set({ status: "CANCELLED", paymentStatus: "FAILED", updatedAt: now })
+    .where(and(eq(orders.status, "AWAITING_PAYMENT"), eq(orders.paymentStatus, "PENDING"), lt(orders.createdAt, stale)));
+}
+
+export const NEXT_STATUS: Record<string, string[]> = {
+  NEW: ["PREPARING", "CANCELLED"],
+  PREPARING: ["READY", "CANCELLED"],
+  READY: ["COMPLETED", "CANCELLED"],
+};
+
+export async function changeStatus(db: Db, id: string, to: string, now: Date) {
+  const data = await orderWithItems(db, id);
+  if (!data) throw new HttpError(404, "Ordine non trovato");
+  if (!NEXT_STATUS[data.order.status]?.includes(to)) throw new HttpError(409, "Cambio di stato non consentito");
+  const patch: Partial<typeof orders.$inferInsert> = { status: to, updatedAt: now };
+  let refundNeeded = false;
+  if (to === "CANCELLED" && data.order.paymentStatus === "PAID") {
+    if (data.order.paymentProvider === "SIMULATED") patch.paymentStatus = "REFUNDED";
+    else refundNeeded = true; // il rimborso reale si fa dalla dashboard Stripe
+  }
+  const [row] = await db.update(orders).set(patch).where(and(eq(orders.id, id), eq(orders.status, data.order.status))).returning();
+  if (!row) throw new HttpError(409, "L'ordine è stato modificato da un altro dispositivo. Ricarica.");
+  return { order: row, refundNeeded };
+}
