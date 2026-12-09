@@ -53,6 +53,16 @@ export const EN: Record<string, string> = {
   "Consegna a domicilio: {fee} · minimo {min}": "Home delivery: {fee} · minimum {min}",
   "Apri in Mappe": "Open in Maps", "I recapiti saranno disponibili a breve.": "Contact details coming soon.",
   "Hai fame?": "Hungry?",
+  "Apri il menu del sito": "Open site menu", "Chiudi il menu": "Close menu", "Il locale": "The restaurant",
+  "Dove siamo e orari": "Find us & opening hours", "Ordina da asporto": "Order takeaway", "Ordina con consegna": "Order delivery", "Ordina al tavolo": "Order at your table",
+  "Chiamaci": "Call us", "Cucina cinese tradizionale, come in famiglia": "Traditional Chinese cooking, family style",
+  "Ordina da asporto, fatti portare tutto a casa o ordina dal tavolo. Paghi online con carta, in modo sicuro.": "Order takeaway, get it delivered, or order from your table. Pay securely online by card.",
+  "Vuoi solo dare un'occhiata?": "Just want a look?", "Le nostre specialità": "Our specialties",
+  "Sfoglia il menu a categorie e aggiungi al carrello.": "Browse the menu by category and add to your cart.",
+  "Paga online": "Pay online", "Con carta, in modo sicuro. Nessun contante.": "By card, securely. No cash needed.",
+  "Al locale, a casa tua o direttamente al tavolo.": "At the restaurant, at your door, or right at your table.",
+  "Nong Jia Le (农家乐) è il nome dei ristoranti di campagna cinesi, dove si mangia in famiglia piatti semplici e genuini. Dal maggio 2026 portiamo questa cucina tradizionale a Castronno, in provincia di Varese: ordina online e ritira al locale, fatti portare tutto a casa o mangia comodamente al tavolo.": "Nong Jia Le (农家乐) is the name of Chinese countryside restaurants, where families share simple, genuine dishes. Since May 2026 we have brought this traditional cooking to Castronno, in the province of Varese: order online and pick up at the restaurant, have it delivered, or enjoy it comfortably at your table.",
+
   "Domenica": "Sunday", "Lunedì": "Monday", "Martedì": "Tuesday", "Mercoledì": "Wednesday", "Giovedì": "Thursday", "Venerdì": "Friday", "Sabato": "Saturday",
   // Home
   "Aggiungi": "Add", "Esaurito": "Sold out",

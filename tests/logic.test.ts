@@ -28,9 +28,9 @@ describe("fasce orarie", () => {
   const now = new Date("2026-12-09T09:00:00Z"); // 10:00 a Roma
   it("rispetta preavviso, chiusura e capienza", () => {
     const slots = slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", now, new Map());
-    expect(slots[0].time).toBe("11:30");
-    expect(slots.find(s => s.time === "11:30")?.available).toBe(true);   // 10:00 + 25 min < 11:30
-    expect(slots.at(-1)!.time).toBe("22:15");                              // l'ultima parte 15 min prima delle 22:30
+    expect(slots[0].time).toBe("12:00");
+    expect(slots.find(s => s.time === "12:00")?.available).toBe(true);   // 10:00 + 25 min < 12:00
+    expect(slots.at(-1)!.time).toBe("23:15");                              // l'ultima parte 15 min prima delle 23:30
     expect(slots.some(s => s.time === "15:00")).toBe(false);               // pausa pomeridiana
     const full = new Map([[romeToDate("2026-12-09", "12:00").toISOString(), 6]]);
     expect(slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", now, full).find(s => s.time === "12:00")).toMatchObject({ available: false, reason: "full" });

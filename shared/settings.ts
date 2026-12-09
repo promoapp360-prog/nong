@@ -32,9 +32,9 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
-const evening = [{ from: "18:30", to: "22:30" }];
-const lunchEvening = [{ from: "11:30", to: "14:30" }, ...evening];
+const lunchEvening = [{ from: "12:00", to: "15:00" }, { from: "18:30", to: "23:30" }];
 
+// Indirizzo, telefono e orari presi da elenchi pubblici (maggio 2026): DA CONFERMARE CON LA CLIENTE.
 // VALORI DI PARTENZA DA CONFERMARE CON LA CLIENTE (orari, costo consegna, minimo ordine,
 // zona di consegna, telefono, indirizzo). Si modificano da Admin > Impostazioni.
 export const DEFAULT_SETTINGS: Settings = {
@@ -51,6 +51,6 @@ export const DEFAULT_SETTINGS: Settings = {
   pickupLeadMinutes: 25,
   deliveryLeadMinutes: 45,
   daysAhead: 2,
-  hours: [lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening],
-  restaurant: { name: "Nong Jia Le", phone: "", address: "", deliveryAreaNote: "", about: "", aboutEn: "" },
+  hours: [lunchEvening, [], lunchEvening, lunchEvening, lunchEvening, lunchEvening, lunchEvening], // lunedì chiuso
+  restaurant: { name: "Nong Jia Le", phone: "+39 393 4848248", address: "Via Sant'Alessandro 2, 21040 Castronno (VA)", deliveryAreaNote: "", about: "", aboutEn: "" },
 };

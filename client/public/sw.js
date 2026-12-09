@@ -1,6 +1,6 @@
 // Service worker minimale: rende l'app installabile e mostra una pagina anche senza rete.
 // Non mette MAI in cache le chiamate /api (ordini, pagamenti, area gestione).
-const VERSION = "nong-v2";
+const VERSION = "nong-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", event => {

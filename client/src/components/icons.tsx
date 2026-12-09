@@ -21,4 +21,10 @@ export const PhoneIcon = (p: { className?: string }) => (
 export const MenuIcon = (p: { className?: string }) => (
   <svg {...base} className={p.className}><path d="M4 6h16M4 12h16M4 18h16" /></svg>
 );
+export const HomeIcon = (p: { className?: string }) => (
+  <svg {...base} className={p.className}><path d="M4 11l8-7 8 7" /><path d="M6 10v10h12V10" /><path d="M10 20v-5h4v5" /></svg>
+);
+export const InfoIcon = (p: { className?: string }) => (
+  <svg {...base} className={p.className}><circle cx="12" cy="12" r="9" /><path d="M12 11v6" /><path d="M12 7.5v.01" /></svg>
+);
 export const MODE_ICON = { PICKUP: BagIcon, DELIVERY: ScooterIcon, DINE_IN: TableIcon } as const;
