@@ -5,11 +5,13 @@ import { DEFAULT_SETTINGS, settingsSchema, type Settings } from "@shared/setting
 import { isValidSlot, slotsForDate, type Channel } from "@shared/slots";
 import { addDays, romeToDate } from "@shared/time";
 import { MENU, slugify } from "@shared/menu-data";
+import { CATEGORY_EN, ITEM_EN } from "@shared/menu-en";
 import type { OrderInput } from "@shared/order";
 import type { Db } from "./db";
 
+/** `code` + `params` permettono al sito di mostrare l'errore nella lingua del cliente. */
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string, public params?: Record<string, string | number>) { super(message); }
 }
 
 /** Un ordine non pagato libera la fascia oraria dopo questo tempo. */
@@ -59,16 +61,26 @@ export async function seedMenu(db: Db) {
   const existing = await db.select({ id: categories.id }).from(categories).limit(1);
   if (existing.length) return false;
   for (const [ci, cat] of MENU.entries()) {
-    const [row] = await db.insert(categories).values({ name: cat.name, slug: slugify(cat.name), position: ci }).returning();
+    const [row] = await db.insert(categories).values({ name: cat.name, nameEn: CATEGORY_EN[cat.name] ?? null, slug: slugify(cat.name), position: ci }).returning();
     await db.insert(products).values(cat.items.map(([name, euro, star], i) => ({
-      categoryId: row.id, name, priceCents: Math.round(euro * 100), popular: !!star, position: i,
+      categoryId: row.id, name, nameEn: ITEM_EN[name] ?? null, priceCents: Math.round(euro * 100), popular: !!star, position: i,
     })));
   }
   return true;
 }
 
-export async function ensureAdmin(db: Db, email: string, passwordHash: string) {
-  await db.insert(adminUsers).values({ email: email.toLowerCase(), passwordHash })
+/** Aggiunge i nomi inglesi ai piatti già presenti che non ne hanno (non tocca le modifiche fatte da Gestione). */
+export async function backfillEnglish(db: Db) {
+  const cats = await db.select().from(categories);
+  for (const c of cats) if (!c.nameEn && CATEGORY_EN[c.name]) await db.update(categories).set({ nameEn: CATEGORY_EN[c.name] }).where(eq(categories.id, c.id));
+  const prods = await db.select().from(products);
+  for (const p of prods) if (!p.nameEn && ITEM_EN[p.name]) await db.update(products).set({ nameEn: ITEM_EN[p.name] }).where(eq(products.id, p.id));
+}
+
+/** Accesso con sola password: un unico utente di gestione (l'email serve solo come identificativo interno). */
+export const ADMIN_ID = "gestione";
+export async function setAdminPassword(db: Db, passwordHash: string) {
+  await db.insert(adminUsers).values({ email: ADMIN_ID, passwordHash })
     .onConflictDoUpdate({ target: adminUsers.email, set: { passwordHash } });
 }
 
@@ -77,9 +89,9 @@ export type CreatedOrder = typeof orders.$inferSelect;
 
 export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATED" | "STRIPE", now: Date) {
   const s = await getSettings(db);
-  if (!s.acceptingOrders) throw new HttpError(409, "In questo momento non accettiamo ordini online.");
+  if (!s.acceptingOrders) throw new HttpError(409, "In questo momento non accettiamo ordini online.", "closed");
   if (input.channel === "PICKUP" ? !s.pickupEnabled : !s.deliveryEnabled)
-    throw new HttpError(409, input.channel === "PICKUP" ? "Il ritiro non è disponibile." : "La consegna non è disponibile.");
+    throw new HttpError(409, input.channel === "PICKUP" ? "Il ritiro non è disponibile." : "La consegna non è disponibile.", input.channel === "PICKUP" ? "pickup_off" : "delivery_off");
   const at = new Date(input.scheduledFor);
 
   return db.transaction(async tx => {
@@ -92,18 +104,18 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
     const byId = new Map(prods.map(p => [p.id, p]));
     const lines = input.items.map(i => {
       const p = byId.get(i.productId);
-      if (!p) throw new HttpError(400, "Un prodotto del carrello non esiste più. Aggiorna il menu.");
-      if (!p.available) throw new HttpError(409, `"${p.name}" non è al momento disponibile.`);
+      if (!p) throw new HttpError(400, "Un prodotto del carrello non esiste più. Aggiorna il menu.", "product_missing");
+      if (!p.available) throw new HttpError(409, `"${p.name}" non è al momento disponibile.`, "product_unavailable", { name: p.name });
       return { p, quantity: i.quantity };
     });
     const subtotal = lines.reduce((t, l) => t + l.p.priceCents * l.quantity, 0);
     const min = input.channel === "DELIVERY" ? s.minDeliveryCents : s.minPickupCents;
-    if (subtotal < min) throw new HttpError(422, `L'ordine minimo è di ${(min / 100).toFixed(2).replace(".", ",")} €.`);
+    if (subtotal < min) throw new HttpError(422, `L'ordine minimo è di ${(min / 100).toFixed(2).replace(".", ",")} €.`, "min_order", { min: min });
     const fee = input.channel === "DELIVERY" ? s.deliveryFeeCents : 0;
 
     const booked = await bookedBySlot(tx as unknown as Tx, new Date(at.getTime() - 1), new Date(at.getTime() + 1), now);
     if (!isValidSlot(s, input.channel, at, now, booked))
-      throw new HttpError(409, "L'orario scelto non è più disponibile. Scegline un altro.");
+      throw new HttpError(409, "L'orario scelto non è più disponibile. Scegline un altro.", "slot_unavailable");
 
     const [order] = await tx.insert(orders).values({
       id: randomUUID(), publicToken: randomBytes(18).toString("hex"), idempotencyKey: input.idempotencyKey,
@@ -114,7 +126,7 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
       paymentProvider: provider, createdAt: now, updatedAt: now,
     }).returning();
     await tx.insert(orderItems).values(lines.map(l => ({
-      orderId: order.id, productId: l.p.id, name: l.p.name, unitCents: l.p.priceCents, quantity: l.quantity,
+      orderId: order.id, productId: l.p.id, name: l.p.name, nameEn: l.p.nameEn, unitCents: l.p.priceCents, quantity: l.quantity,
     })));
     return { order, created: true };
   });

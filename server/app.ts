@@ -10,7 +10,7 @@ import { selectableDates } from "@shared/slots";
 import type { Db } from "./db";
 import { handleStripeEvent, startPayment, verifyStripeSignature, type PaymentConfig } from "./payments";
 import {
-  HttpError, changeStatus, createOrder, expireStale, getSettings, loadMenu, orderWithItems,
+  ADMIN_ID, HttpError, changeStatus, createOrder, expireStale, getSettings, loadMenu, orderWithItems,
   markPaid, saveSettings, slotsFor,
 } from "./services";
 
@@ -50,13 +50,13 @@ const publicOrder = (data: NonNullable<Awaited<ReturnType<typeof orderWithItems>
   customerName: data.order.customerName, address: data.order.address, city: data.order.city,
   scheduledFor: data.order.scheduledFor, subtotalCents: data.order.subtotalCents,
   deliveryFeeCents: data.order.deliveryFeeCents, totalCents: data.order.totalCents, notes: data.order.notes,
-  items: data.items.map(i => ({ name: i.name, unitCents: i.unitCents, quantity: i.quantity })),
+  items: data.items.map(i => ({ name: i.name, nameEn: i.nameEn, unitCents: i.unitCents, quantity: i.quantity })),
 });
 
 async function authorizedOrder(db: Db, req: Request) {
   const data = await orderWithItems(db, String(req.params.id));
   const token = String(req.query.t ?? req.body?.token ?? "");
-  if (!data || token.length < 10 || token !== data.order.publicToken) throw new HttpError(404, "Ordine non trovato");
+  if (!data || token.length < 10 || token !== data.order.publicToken) throw new HttpError(404, "Ordine non trovato", "order_not_found");
   return data;
 }
 
@@ -107,7 +107,7 @@ export function createApp(opts: AppOptions) {
 
   app.post("/api/orders", limiter(opts.orderRateLimit ?? 15, 10 * 60000), wrap(async (req, res) => {
     const parsed = orderInputSchema.safeParse(req.body);
-    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Dati non validi");
+    if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Dati non validi", "invalid_data");
     const provider = payments.mode === "stripe" ? "STRIPE" : "SIMULATED";
     const { order, created } = await createOrder(db, parsed.data, provider, now());
     if (!created) return res.json({ id: order.id, token: order.publicToken, redirectUrl: order.paymentUrl ?? `/pagamento/${order.id}?t=${order.publicToken}` });
@@ -133,9 +133,9 @@ export function createApp(opts: AppOptions) {
     if (data.order.paymentProvider !== "SIMULATED") throw new HttpError(404, "Non disponibile");
     if (data.order.status !== "AWAITING_PAYMENT") {
       if (data.order.paymentStatus === "PAID") return res.json({ ok: true, already: true });
-      throw new HttpError(409, "Ordine scaduto o annullato. Rifai l'ordine.");
+      throw new HttpError(409, "Ordine scaduto o annullato. Rifai l'ordine.", "order_expired");
     }
-    if (body.data.outcome === "failure") return res.status(402).json({ ok: false, message: "Carta rifiutata (simulazione). Puoi riprovare." });
+    if (body.data.outcome === "failure") return res.status(402).json({ ok: false, error: "Carta rifiutata (simulazione). Puoi riprovare.", code: "card_declined" });
     await markPaid(db, data.order.id, `SIM-${data.order.number}`, now());
     res.json({ ok: true });
   }));
@@ -143,19 +143,20 @@ export function createApp(opts: AppOptions) {
   // ── Admin ─────────────────────────────────────────────
   const loginLimit = limiter(10, 15 * 60000);
   app.post("/api/admin/login", loginLimit, wrap(async (req, res) => {
-    const b = z.object({ email: z.string().email(), password: z.string().min(1).max(200) }).safeParse(req.body);
-    if (!b.success) throw new HttpError(400, "Email o password non valide");
-    const [u] = await db.select().from(adminUsers).where(eq(adminUsers.email, b.data.email.toLowerCase()));
-    const ok = u ? await bcrypt.compare(b.data.password, u.passwordHash) : await bcrypt.compare(b.data.password, "$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali");
-    if (!u || !ok) throw new HttpError(401, "Email o password errate");
+    const b = z.object({ password: z.string().min(1).max(200) }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Inserisci la password");
+    const [u] = await db.select().from(adminUsers).where(eq(adminUsers.email, ADMIN_ID));
+    // confronto eseguito anche senza utente, per non rivelare con i tempi se l'accesso è già configurato
+    const ok = await bcrypt.compare(b.data.password, u?.passwordHash ?? "$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali");
+    if (!u || !ok) throw new HttpError(401, "Password errata");
     await new Promise<void>((resolve, reject) => req.session.regenerate(e => e ? reject(e) : resolve()));
     req.session.adminId = u.id; req.session.email = u.email;
-    res.json({ ok: true, email: u.email });
+    res.json({ ok: true });
   }));
   app.post("/api/admin/logout", (req, res) => { req.session.destroy(() => res.json({ ok: true })); });
   app.get("/api/admin/me", (req, res) => {
     if (!req.session.adminId) return res.status(401).json({ error: "Non autenticato" });
-    res.json({ email: req.session.email });
+    res.json({ ok: true });
   });
 
   const admin = express.Router();
@@ -190,7 +191,8 @@ export function createApp(opts: AppOptions) {
     res.json({ categories: cats, products: prods });
   }));
   const productPatch = z.object({
-    name: z.string().trim().min(1).max(160).optional(), description: z.string().trim().max(400).nullable().optional(),
+    name: z.string().trim().min(1).max(160).optional(), nameEn: z.string().trim().max(160).nullable().optional(),
+    descriptionEn: z.string().trim().max(400).nullable().optional(), description: z.string().trim().max(400).nullable().optional(),
     priceCents: z.number().int().min(0).max(1_000_000).optional(), available: z.boolean().optional(),
     popular: z.boolean().optional(), imageUrl: z.string().url().max(500).nullable().optional(),
     allergens: z.array(z.string().trim().min(1).max(40)).max(14).optional(),
@@ -220,7 +222,7 @@ export function createApp(opts: AppOptions) {
 
   app.use("/api", (_req, _res, next) => next(new HttpError(404, "Non trovato")));
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, code: err.code, params: err.params });
     console.error(err);
     res.status(500).json({ error: "Errore interno. Riprova." });
   });

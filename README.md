@@ -1,6 +1,6 @@
 # Nong Jia Le · ordini online
 
-Web app per il ristorante cinese **Nong Jia Le**: la cliente ordina dal telefono con **ritiro** o **consegna a domicilio**, sceglie l'orario e **paga con carta online**. In cucina c'è un'area riservata con gli ordini in tempo reale, la stampa della comanda, la gestione del menu (piatti esauriti, prezzi) e le impostazioni (orari, costo consegna, minimo ordine).
+Web app per il ristorante cinese **Nong Jia Le**, in **italiano e inglese** (pulsante IT/EN in alto; il menu ha i nomi dei piatti in entrambe le lingue). Il cliente ordina dal telefono con **ritiro** o **consegna a domicilio**, sceglie l'orario e **paga con carta online**. In cucina c'è un'area riservata (solo italiano, accesso con **sola password**) con gli ordini in tempo reale, la stampa della comanda, la gestione del menu (piatti esauriti, prezzi) e le impostazioni (orari, costo consegna, minimo ordine).
 
 ## Stato dei pagamenti
 
@@ -41,17 +41,17 @@ Il menu è stato trascritto dalla pagina pubblica attuale (26 categorie, 161 voc
 ```
 npm install        # dipendenze
 npm run db:push    # crea/aggiorna le tabelle (serve DATABASE_URL)
-npm run seed       # inserisce il menu e crea l'accesso admin (ADMIN_EMAIL / ADMIN_PASSWORD)
+npm run seed       # inserisce il menu (it/en) e imposta la password di gestione (ADMIN_PASSWORD)
 npm run dev        # sviluppo (porta 5000)
 npm run build      # compila client e server in dist/
 npm run start      # produzione
 npm run check      # controllo dei tipi
 npm test           # test automatici
 ```
-`npm run seed` non sovrascrive un menu già presente (quindi le modifiche fatte da Gestione sono al sicuro); aggiorna invece la password admin.
+`npm run seed` non sovrascrive un menu già presente (quindi le modifiche fatte da Gestione sono al sicuro); aggiorna invece la password di gestione e completa i nomi inglesi mancanti.
 
 ## Secrets (Replit → Secrets)
-Vedi `.env.example`. Obbligatori: `DATABASE_URL` (impostato da Replit con PostgreSQL), `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. Per Stripe: vedi sopra.
+Vedi `.env.example`. Obbligatori: `DATABASE_URL` (impostato da Replit con PostgreSQL), `SESSION_SECRET`, `ADMIN_PASSWORD` (almeno 12 caratteri: è l'unica credenziale per entrare in `/admin`). Per Stripe: vedi sopra.
 
 ## Deploy
 Replit **Autoscale**: l'app si spegne quando nessuno la usa e non servono processi sempre attivi. Porta `PORT` (5000), host `0.0.0.0`, controllo salute `GET /api/health`. Fuso orario di tutti gli orari: Europe/Rome.
@@ -65,5 +65,8 @@ scripts/  seed
 tests/    test (database PostgreSQL reale in memoria con PGlite)
 ```
 
+## Lingue
+Il sito clienti è in italiano e inglese. Le traduzioni dei piatti (`shared/menu-en.ts`) vanno fatte controllare dalla cliente, soprattutto per i piatti tipici. I testi dell'interfaccia sono in `client/src/lib/i18n.tsx` e un test impedisce di aggiungere un testo senza la traduzione inglese. Zona di consegna e note dalle Impostazioni restano nella lingua in cui vengono scritte.
+
 ## Fase 2 (non inclusa)
-Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal personale, foto dei piatti, rimborsi automatici da Stripe, più lingue.
+Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal personale, foto dei piatti, rimborsi automatici da Stripe, area gestione in inglese, cinese.

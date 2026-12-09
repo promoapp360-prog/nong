@@ -4,6 +4,7 @@ import { romeParts, romeToDate, addDays } from "@shared/time";
 import { slotsForDate, isValidSlot } from "@shared/slots";
 import { DEFAULT_SETTINGS } from "@shared/settings";
 import { MENU, slugify } from "@shared/menu-data";
+import { CATEGORY_EN, ITEM_EN } from "@shared/menu-en";
 import { orderInputSchema } from "@shared/order";
 import { verifyStripeSignature, loadPaymentConfig } from "../server/payments";
 
@@ -58,6 +59,18 @@ describe("menu", () => {
   it("non contiene il coperto e ha 6 piatti 'Scelto per te'", () => {
     expect(all.some(i => /coperto/i.test(i[0]))).toBe(false);
     expect(all.filter(i => i[2])).toHaveLength(6);
+  });
+});
+
+describe("menu in inglese", () => {
+  it("ogni categoria e ogni piatto ha la traduzione, e non ce ne sono di orfane", () => {
+    for (const c of MENU) { expect(CATEGORY_EN[c.name], c.name).toBeTruthy(); for (const [n] of c.items) expect(ITEM_EN[n], n).toBeTruthy(); }
+    const names = new Set(MENU.flatMap(c => c.items.map(i => i[0])));
+    for (const k of Object.keys(ITEM_EN)) expect(names.has(k), `traduzione orfana: ${k}`).toBe(true);
+    for (const k of Object.keys(CATEGORY_EN)) expect(MENU.some(c => c.name === k), k).toBe(true);
+  });
+  it("le traduzioni non contengono parole italiane tipiche rimaste per errore", () => {
+    for (const [it, en] of Object.entries(ITEM_EN)) if (it !== en) expect(en, en).not.toMatch(/\b(con|alla|alle|di|gamberi|pollo|manzo|maiale|riso|pesce)\b/i);
   });
 });
 

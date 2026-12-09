@@ -1,0 +1,159 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { formatEUR } from "@shared/money";
+import { ApiError } from "./api";
+
+export type Lang = "it" | "en";
+const KEY = "nong-lang";
+
+/**
+ * Le chiavi sono i testi italiani: in italiano si mostrano così come sono,
+ * in inglese si cerca la traduzione qui sotto (se manca, resta l'italiano: c'è un test che lo impedisce).
+ * {nome} nei testi è un segnaposto sostituito dai parametri.
+ */
+export const EN: Record<string, string> = {
+  // Layout e intestazione
+  "MODALITÀ PROVA · i pagamenti sono simulati, nessun addebito reale": "TEST MODE · payments are simulated, no real charge",
+  "CUCINA TRADIZIONALE CINESE": "TRADITIONAL CHINESE CUISINE",
+  "Ordina online · ritiro o consegna": "Order online · pickup or delivery",
+  "Informativa privacy": "Privacy policy",
+  "Realizzato da": "Made by",
+  // Home
+  "Aggiungi": "Add", "Esaurito": "Sold out",
+  "Aggiungi {name}": "Add {name}",
+  "Togli una porzione di {name}": "Remove one {name}",
+  "Aggiungi una porzione di {name}": "Add one more {name}",
+  "Quantità di {name}": "Quantity of {name}",
+  "Allergeni: {list}": "Allergens: {list}",
+  "Scelto per te": "Our pick", "Scelti per te": "Our picks",
+  "Caricamento del menu…": "Loading the menu…",
+  "In questo momento non accettiamo ordini online. Puoi comunque consultare il menu": "We are not taking online orders right now. You can still browse the menu",
+  " o chiamarci al {phone}": " or call us on {phone}",
+  "Ritiro": "Pickup", "Consegna": "Delivery", " e ": " and ", "consegna a domicilio": "home delivery",
+  " · pagamento con carta online": " · online card payment",
+  "Cerca un piatto…": "Search for a dish…", "Cerca nel menu": "Search the menu", "Categorie del menu": "Menu categories",
+  "Nessun piatto trovato per “{q}”.": "No dishes found for “{q}”.",
+  "Per informazioni su allergeni e ingredienti chiedi al personale prima di ordinare.": "For information on allergens and ingredients, please ask our staff before ordering.",
+  "Vedi ordine ({n})": "View order ({n})",
+  // Checkout
+  "Il tuo ordine": "Your order", "Chiudi": "Close", "Togli {name}": "Remove {name}",
+  "Come vuoi riceverlo?": "How would you like it?",
+  "Consegna {fee} · minimo {min}": "Delivery {fee} · minimum {min}",
+  "Ritiro presso: {address}": "Pickup at: {address}",
+  "Quando?": "When?", "Oggi": "Today", "Domani": "Tomorrow", "Orario": "Time",
+  "Carico gli orari…": "Loading times…", "Nessun orario disponibile in questo giorno.": "No times available on this day.",
+  "Orario al completo": "Fully booked", "Troppo vicino": "Too soon",
+  "Nome e cognome": "Full name", "Telefono": "Phone",
+  "Email (facoltativa, per la ricevuta)": "Email (optional, for the receipt)",
+  "Indirizzo (via, civico, scala/interno)": "Address (street, number, staircase/flat)", "Città": "City",
+  "Note per la cucina o il fattorino (facoltative)": "Notes for the kitchen or the courier (optional)",
+  "Ho letto l'": "I have read the ", "informativa privacy": "privacy policy",
+  " e acconsento al trattamento dei dati per questo ordine.": " and agree to my data being used for this order.",
+  "Prodotti": "Items", "Totale": "Total",
+  "Pagamento online con carta": "Online card payment", " (in prova: nessun addebito)": " (test mode: no charge)",
+  "Un attimo…": "One moment…", "Paga con carta · {total}": "Pay by card · {total}",
+  "Il carrello è vuoto.": "Your basket is empty.",
+  "Ordine minimo per la consegna: {min} (mancano {missing}).": "Minimum order for delivery: {min} ({missing} to go).",
+  "Scegli l'orario.": "Please choose a time.", "Inserisci il nome.": "Please enter your name.",
+  "Inserisci un numero di telefono.": "Please enter a phone number.",
+  "Inserisci indirizzo e città di consegna.": "Please enter the delivery address and city.",
+  "Accetta l'informativa privacy per continuare.": "Please accept the privacy policy to continue.",
+  "Connessione assente. Riprova.": "No connection. Please try again.",
+  // Pagamento
+  "Pagamento annullato. Puoi riprovare.": "Payment cancelled. You can try again.",
+  "Pagamento": "Payment", "Ordine n. {n}": "Order no. {n}",
+  "ritiro": "pickup", "consegna": "delivery", "Consegna: {fee}": "Delivery: {fee}", "Totale {total}": "Total {total}",
+  "Questo ordine è scaduto o è stato annullato.": "This order has expired or was cancelled.",
+  "Torna al menu": "Back to the menu", " per rifarlo.": " to order again.",
+  "Pagamento di prova": "Test payment",
+  "Nessun dato di carta viene richiesto e nessun importo viene addebitato. Scegli l'esito da simulare.": "No card details are asked for and nothing is charged. Choose the outcome to simulate.",
+  "Simula pagamento riuscito": "Simulate successful payment", "Simula carta rifiutata": "Simulate declined card",
+  "Vai al pagamento sicuro con carta": "Go to secure card payment", "Errore di connessione.": "Connection error.",
+  // Stato ordine
+  "Ricevuto": "Received", "In preparazione": "Being prepared", "Pronto": "Ready", "Completato": "Completed",
+  "Stato dell'ordine": "Order status",
+  "Ordine annullato": "Order cancelled", ": l'importo è stato rimborsato.": ": the amount has been refunded.",
+  " Per informazioni chiama il {phone}.": " For information call {phone}.",
+  "In attesa del pagamento": "Waiting for payment", "L'ordine arriva in cucina solo dopo il pagamento.": "The order reaches the kitchen only after payment.",
+  "Completa il pagamento": "Complete the payment",
+  "Pagamento: {status}": "Payment: {status}", " (simulato)": " (simulated)",
+  "In attesa": "Pending", "Pagato": "Paid", "Non riuscito": "Failed", "Rimborsato": "Refunded",
+  "Consegna a: {address}, {city}": "Delivery to: {address}, {city}", "Note: {notes}": "Notes: {notes}",
+  "Questa pagina si aggiorna da sola. Conserva il link per seguire l'ordine.": "This page updates by itself. Keep the link to follow your order.",
+  // Privacy
+  "Titolare del trattamento:": "Data controller:", "tel. {phone}": "tel. {phone}",
+  "Quali dati.": "What data.", "Nome, telefono, email (facoltativa), indirizzo di consegna e note, che inserisci tu al momento dell'ordine.": "Name, phone, email (optional), delivery address and notes, which you enter yourself when ordering.",
+  "Perché.": "Why.", "Solo per ricevere, preparare, consegnare e farti seguire il tuo ordine e per assisterti in caso di problemi (base giuridica: esecuzione del contratto).": "Only to receive, prepare and deliver your order, let you follow it, and help you if something goes wrong (legal basis: performance of a contract).",
+  "Pagamento.": "Payment.", "Il pagamento avviene con carta tramite il fornitore di pagamenti; il locale non vede né conserva i dati della tua carta.": "Payment is made by card through the payment provider; the restaurant never sees or stores your card details.",
+  "Conservazione e comunicazione.": "Retention and sharing.", "I dati non sono usati per pubblicità né ceduti a terzi, salvo i fornitori tecnici necessari al servizio (hosting e pagamenti). Sono conservati per il tempo richiesto dagli obblighi fiscali e di legge.": "Your data is not used for advertising or sold to third parties, apart from the technical providers needed for the service (hosting and payments). It is kept for as long as tax and legal obligations require.",
+  "I tuoi diritti.": "Your rights.", "Puoi chiedere accesso, rettifica o cancellazione dei dati e proporre reclamo al Garante per la protezione dei dati personali, contattando il titolare ai recapiti qui sopra.": "You may ask to access, correct or delete your data and lodge a complaint with the Italian data protection authority (Garante), by contacting the controller using the details above.",
+  "Questo sito usa solo il salvataggio locale sul tuo dispositivo per ricordare il carrello e i tuoi dati di contatto: nessun cookie di tracciamento o pubblicitario.": "This site only uses local storage on your device to remember your basket and contact details: no tracking or advertising cookies.",
+  // Lingua
+  "Lingua": "Language",
+};
+
+/** Errori del server, per codice. Le parti variabili arrivano in `params`. */
+export const EN_ERR: Record<string, (p: Record<string, any>, money: (c: number) => string) => string> = {
+  closed: () => "We are not taking online orders right now.",
+  pickup_off: () => "Pickup is not available.",
+  delivery_off: () => "Delivery is not available.",
+  product_missing: () => "A dish in your basket is no longer on the menu. Please refresh.",
+  product_unavailable: p => `“${p.name}” is not available at the moment.`,
+  min_order: (p, m) => `The minimum order is ${m(p.min)}.`,
+  slot_unavailable: () => "That time is no longer available. Please choose another.",
+  rate_limit: () => "Too many requests. Please try again in a few minutes.",
+  invalid_data: () => "Some details are not valid. Please check the form.",
+  order_not_found: () => "Order not found.",
+  order_expired: () => "This order has expired or was cancelled. Please order again.",
+  card_declined: () => "Card declined (simulation). You can try again.",
+};
+
+type Ctx = {
+  lang: Lang; setLang: (l: Lang) => void;
+  t: (key: string, params?: Record<string, string | number>) => string;
+  money: (cents: number) => string;
+  /** Nome del piatto/categoria nella lingua scelta (se manca la traduzione, italiano). */
+  name: (it: string, en?: string | null) => string;
+  error: (e: unknown) => string;
+  day: (date: string, today: string) => string;
+  time: (iso: string) => string;
+  dateTime: (iso: string) => string;
+};
+const I18n = createContext<Ctx | null>(null);
+
+const readLang = (): Lang => { try { return localStorage.getItem(KEY) === "en" ? "en" : "it"; } catch { return "it"; } };
+const fill = (s: string, p?: Record<string, string | number>) => p ? s.replace(/\{(\w+)\}/g, (_, k) => String(p[k] ?? `{${k}}`)) : s;
+
+export function LangProvider({ children }: { children: ReactNode }) {
+  const [lang, setLangState] = useState<Lang>(readLang);
+  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  const value = useMemo<Ctx>(() => {
+    const locale = lang === "en" ? "en-GB" : "it-IT";
+    const money = (c: number) => formatEUR(c, lang === "en" ? "en-IE" : "it-IT");
+    return {
+      lang,
+      setLang: l => { setLangState(l); try { localStorage.setItem(KEY, l); } catch { /* ignora */ } },
+      t: (key, params) => fill(lang === "en" ? EN[key] ?? key : key, params),
+      money,
+      name: (it, en) => lang === "en" && en ? en : it,
+      error: e => {
+        if (e instanceof ApiError && lang === "en" && e.code && EN_ERR[e.code]) return EN_ERR[e.code](e.params ?? {}, money);
+        return e instanceof Error ? e.message : String(e);
+      },
+      day: (date, today) => {
+        if (date === today) return lang === "en" ? "Today" : "Oggi";
+        const d = new Date(date + "T12:00:00Z"); const tm = new Date(today + "T12:00:00Z"); tm.setUTCDate(tm.getUTCDate() + 1);
+        if (d.toISOString().slice(0, 10) === tm.toISOString().slice(0, 10)) return lang === "en" ? "Tomorrow" : "Domani";
+        return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(d);
+      },
+      time: iso => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" }).format(new Date(iso)),
+      dateTime: iso => new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" }).format(new Date(iso)),
+    };
+  }, [lang]);
+  return <I18n.Provider value={value}>{children}</I18n.Provider>;
+}
+
+export function useI18n() {
+  const c = useContext(I18n);
+  if (!c) throw new Error("LangProvider mancante");
+  return c;
+}

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import bcrypt from "bcryptjs";
 import { createApp } from "../server/app";
-import { ensureAdmin, seedMenu } from "../server/services";
+import { backfillEnglish, seedMenu, setAdminPassword } from "../server/services";
 import { makeTestDb } from "./helpers";
 import { romeToDate } from "@shared/time";
 import type { Db } from "../server/db";
@@ -16,7 +16,7 @@ const slot = (time: string, date = "2026-12-09") => romeToDate(date, time).toISO
 async function boot(payments: PaymentConfig, fetchImpl?: any) {
   const db = await makeTestDb();
   await seedMenu(db);
-  await ensureAdmin(db, "Admin@Nong.it", await bcrypt.hash("password-lunga-123", 4));
+  await setAdminPassword(db, await bcrypt.hash("password-lunga-123", 4));
   const app = createApp({ db, payments, sessionSecret: "test-secret-0123456789", now: () => t, fetchImpl, orderRateLimit: 1000 });
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -46,6 +46,22 @@ describe("ordini con pagamento simulato", () => {
     const menu = (await ctx.call("/api/menu")).body;
     expect(menu).toHaveLength(26);
     expect(menu[0].name).toBe("Antipasti");
+  });
+
+  it("il menu ha i nomi inglesi e l'ordine ne conserva una copia", async () => {
+    const menu = (await ctx.call("/api/menu")).body;
+    expect(menu[0]).toMatchObject({ name: "Antipasti", nameEn: "Starters" });
+    expect(menu.flatMap((c: any) => c.products).every((p: any) => p.nameEn)).toBe(true);
+    const r = await ctx.call("/api/orders", { method: "POST", json: order({ scheduledFor: slot("18:45") }) });
+    const o = (await ctx.call(`/api/orders/${r.body.id}?t=${r.body.token}`)).body;
+    expect(o.items[0]).toMatchObject({ name: "Ravioli di cristallo con gamberi (4 pezzi)", nameEn: "Crystal prawn dumplings (4 pcs)" });
+  });
+
+  it("gli errori per il cliente hanno un codice traducibile", async () => {
+    const low = await ctx.call("/api/orders", { method: "POST", json: order({ channel: "DELIVERY", address: "Via Roma 1", city: "Milano", scheduledFor: slot("20:00"), items: [{ productId: 1, quantity: 1 }] }) });
+    expect(low.body).toMatchObject({ code: "min_order", params: { min: 1500 } });
+    expect((await ctx.call("/api/orders", { method: "POST", json: order({ scheduledFor: slot("19:07") }) })).body.code).toBe("slot_unavailable");
+    expect((await ctx.call(`/api/orders/abc?t=wrongwrongwrong`)).body.code).toBe("order_not_found");
   });
 
   it("ricalcola il prezzo sul server e non si fida del client", async () => {
@@ -109,19 +125,30 @@ describe("ordini con pagamento simulato", () => {
     const at = slot("22:00");
     const r = await ctx.call("/api/orders", { method: "POST", json: order({ scheduledFor: at }) });
     t = new Date(NOW.getTime() + 40 * 60000);
-    const login = await ctx.call("/api/admin/login", { method: "POST", json: { email: "admin@nong.it", password: "password-lunga-123" } });
+    const login = await ctx.call("/api/admin/login", { method: "POST", json: { password: "password-lunga-123" } });
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     await ctx.call("/api/admin/orders", { cookie });
     expect((await ctx.call(`/api/orders/${r.body.id}?t=${r.body.token}`)).body.status).toBe("CANCELLED");
     t = NOW;
   });
 
+  it("backfillEnglish completa solo i nomi mancanti e non tocca quelli modificati", async () => {
+    const { products } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    await ctx.db.update(products).set({ nameEn: null }).where(eq(products.id, 2));
+    await ctx.db.update(products).set({ nameEn: "Custom name" }).where(eq(products.id, 3));
+    await backfillEnglish(ctx.db);
+    const rows = await ctx.db.select().from(products).where(eq(products.id, 2));
+    expect(rows[0].nameEn).toBe("Vegetable dumplings, steamed (4 pcs)".replace("Vegetable dumplings, steamed", "Steamed vegetable dumplings"));
+    expect((await ctx.db.select().from(products).where(eq(products.id, 3)))[0].nameEn).toBe("Custom name");
+  });
+
   describe("area admin", () => {
     let cookie = "";
-    it("richiede il login", async () => {
+    it("richiede la sola password (nessuna email)", async () => {
       expect((await ctx.call("/api/admin/orders")).status).toBe(401);
-      expect((await ctx.call("/api/admin/login", { method: "POST", json: { email: "admin@nong.it", password: "sbagliata" } })).status).toBe(401);
-      const ok = await ctx.call("/api/admin/login", { method: "POST", json: { email: "ADMIN@nong.it", password: "password-lunga-123" } });
+      expect((await ctx.call("/api/admin/login", { method: "POST", json: { password: "sbagliata" } })).status).toBe(401);
+      const ok = await ctx.call("/api/admin/login", { method: "POST", json: { password: "password-lunga-123" } });
       expect(ok.status).toBe(200); cookie = ok.headers.get("set-cookie")!.split(";")[0];
     });
     it("gli ordini pagati arrivano in cucina e seguono il flusso di stato", async () => {

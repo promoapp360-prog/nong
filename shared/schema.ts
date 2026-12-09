@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 export const categories = pgTable("categories", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
+  nameEn: text("name_en"),
   slug: text("slug").notNull().unique(),
   position: integer("position").notNull().default(0),
 });
@@ -14,7 +15,9 @@ export const products = pgTable("products", {
   id: serial("id").primaryKey(),
   categoryId: integer("category_id").notNull().references(() => categories.id),
   name: text("name").notNull(),
+  nameEn: text("name_en"),
   description: text("description"),
+  descriptionEn: text("description_en"),
   priceCents: integer("price_cents").notNull(),
   imageUrl: text("image_url"),
   allergens: text("allergens").array().notNull().default(sql`ARRAY[]::text[]`),
@@ -57,6 +60,7 @@ export const orderItems = pgTable("order_items", {
   id: serial("id").primaryKey(),
   orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   productId: integer("product_id"),
+  nameEn: text("name_en"),
   name: text("name").notNull(),          // copia del nome al momento dell'ordine
   unitCents: integer("unit_cents").notNull(), // copia del prezzo al momento dell'ordine
   quantity: integer("quantity").notNull(),

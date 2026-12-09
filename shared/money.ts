@@ -1,2 +1,3 @@
-const fmt = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" });
-export const formatEUR = (cents: number) => fmt.format(cents / 100);
+const fmts: Record<string, Intl.NumberFormat> = {};
+export const formatEUR = (cents: number, locale = "it-IT") =>
+  (fmts[locale] ??= new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" })).format(cents / 100);

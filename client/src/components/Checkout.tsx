@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { formatEUR } from "@shared/money";
-import { ApiError, api, dayLabel, type AppConfig, type Product, type Slot } from "@/lib/api";
+import { api, type AppConfig, type Product, type Slot } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import type { useCart } from "@/lib/cart";
 
 type Channel = "PICKUP" | "DELIVERY";
@@ -11,6 +11,7 @@ const loadSaved = () => { try { return JSON.parse(localStorage.getItem(FIELDS_KE
 export default function Checkout({ config, byId, cart, onClose }: {
   config: AppConfig; byId: Map<number, Product>; cart: ReturnType<typeof useCart>; onClose: () => void;
 }) {
+  const { t, money, name: nm, error: errText, day } = useI18n();
   const s = config.settings;
   const saved = useMemo(loadSaved, []);
   const [channel, setChannel] = useState<Channel>(s.pickupEnabled ? "PICKUP" : "DELIVERY");
@@ -36,8 +37,8 @@ export default function Checkout({ config, byId, cart, onClose }: {
 
   useEffect(() => {
     setSlots(null); setSlot("");
-    api<Slot[]>(`/api/slots?channel=${channel}&date=${date}`).then(setSlots).catch(e => setError(e.message));
-  }, [channel, date]);
+    api<Slot[]>(`/api/slots?channel=${channel}&date=${date}`).then(setSlots).catch(e => setError(errText(e)));
+  }, [channel, date]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -49,13 +50,13 @@ export default function Checkout({ config, byId, cart, onClose }: {
   }, [onClose]);
 
   const problem =
-    cart.count === 0 ? "Il carrello è vuoto." :
-    subtotal < min ? `Ordine minimo per la consegna: ${formatEUR(min)} (mancano ${formatEUR(min - subtotal)}).` :
-    !slot ? "Scegli l'orario." :
-    name.trim().length < 2 ? "Inserisci il nome." :
-    phone.trim().length < 6 ? "Inserisci un numero di telefono." :
-    channel === "DELIVERY" && (address.trim().length < 5 || city.trim().length < 2) ? "Inserisci indirizzo e città di consegna." :
-    !privacy ? "Accetta l'informativa privacy per continuare." : "";
+    cart.count === 0 ? t("Il carrello è vuoto.") :
+    subtotal < min ? t("Ordine minimo per la consegna: {min} (mancano {missing}).", { min: money(min), missing: money(min - subtotal) }) :
+    !slot ? t("Scegli l'orario.") :
+    name.trim().length < 2 ? t("Inserisci il nome.") :
+    phone.trim().length < 6 ? t("Inserisci un numero di telefono.") :
+    channel === "DELIVERY" && (address.trim().length < 5 || city.trim().length < 2) ? t("Inserisci indirizzo e città di consegna.") :
+    !privacy ? t("Accetta l'informativa privacy per continuare.") : "";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -75,7 +76,7 @@ export default function Checkout({ config, byId, cart, onClose }: {
       const r = await api<{ redirectUrl: string }>("/api/orders", { json: { ...payload, idempotencyKey: keyRef.current.key } });
       window.location.assign(r.redirectUrl);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Connessione assente. Riprova.");
+      setError(err instanceof Error && "status" in err ? errText(err) : t("Connessione assente. Riprova."));
       setBusy(false);
     }
   }
@@ -85,48 +86,48 @@ export default function Checkout({ config, byId, cart, onClose }: {
       <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="co-title"
         className="max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-paper p-4 pb-8 outline-none sm:rounded-3xl">
         <div className="flex items-center justify-between">
-          <h2 id="co-title" className="text-2xl font-bold">Il tuo ordine</h2>
-          <button className="btn btn-ghost !px-3 !py-1" onClick={onClose} aria-label="Chiudi">✕</button>
+          <h2 id="co-title" className="text-2xl font-bold">{t("Il tuo ordine")}</h2>
+          <button className="btn btn-ghost !px-3 !py-1" onClick={onClose} aria-label={t("Chiudi")}>✕</button>
         </div>
 
         <ul className="mt-3 divide-y divide-black/10 card px-3">
           {cart.lines.map(l => { const p = byId.get(l.productId); if (!p) return null; return (
             <li key={l.productId} className="flex items-center justify-between gap-2 py-2">
-              <span className="min-w-0 flex-1 text-sm">{l.quantity} × {p.name}</span>
-              <span className="text-sm font-semibold">{formatEUR(p.priceCents * l.quantity)}</span>
-              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity - 1)} aria-label={`Togli ${p.name}`}>−</button>
-              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity + 1)} aria-label={`Aggiungi ${p.name}`}>+</button>
+              <span className="min-w-0 flex-1 text-sm">{l.quantity} × {nm(p.name, p.nameEn)}</span>
+              <span className="text-sm font-semibold">{money(p.priceCents * l.quantity)}</span>
+              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity - 1)} aria-label={t("Togli {name}", { name: nm(p.name, p.nameEn) })}>−</button>
+              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity + 1)} aria-label={t("Aggiungi {name}", { name: nm(p.name, p.nameEn) })}>+</button>
             </li>); })}
         </ul>
 
         <form onSubmit={submit} className="mt-4 space-y-4" noValidate>
           <fieldset>
-            <legend className="label">Come vuoi riceverlo?</legend>
+            <legend className="label">{t("Come vuoi riceverlo?")}</legend>
             <div className="grid grid-cols-2 gap-2">
-              {([["PICKUP", "Ritiro", s.pickupEnabled], ["DELIVERY", "Consegna", s.deliveryEnabled]] as const).map(([v, label, on]) => (
+              {([["PICKUP", t("Ritiro"), s.pickupEnabled], ["DELIVERY", t("Consegna"), s.deliveryEnabled]] as const).map(([v, label, on]) => (
                 <button type="button" key={v} disabled={!on} aria-pressed={channel === v} onClick={() => setChannel(v)}
                   className={`btn ${channel === v ? "btn-primary" : "btn-ghost"}`}>{label}</button>
               ))}
             </div>
-            {channel === "DELIVERY" && <p className="mt-1 text-sm text-black/60">Consegna {formatEUR(s.deliveryFeeCents)} · minimo {formatEUR(s.minDeliveryCents)}{s.restaurant.deliveryAreaNote ? ` · ${s.restaurant.deliveryAreaNote}` : ""}</p>}
-            {channel === "PICKUP" && s.restaurant.address && <p className="mt-1 text-sm text-black/60">Ritiro presso: {s.restaurant.address}</p>}
+            {channel === "DELIVERY" && <p className="mt-1 text-sm text-black/60">{t("Consegna {fee} · minimo {min}", { fee: money(s.deliveryFeeCents), min: money(s.minDeliveryCents) })}{s.restaurant.deliveryAreaNote ? ` · ${s.restaurant.deliveryAreaNote}` : ""}</p>}
+            {channel === "PICKUP" && s.restaurant.address && <p className="mt-1 text-sm text-black/60">{t("Ritiro presso: {address}", { address: s.restaurant.address })}</p>}
           </fieldset>
 
           <fieldset>
-            <legend className="label">Quando?</legend>
+            <legend className="label">{t("Quando?")}</legend>
             <div className="flex gap-2 overflow-x-auto pb-2">
               {config.dates.map(d => (
                 <button type="button" key={d} aria-pressed={date === d} onClick={() => setDate(d)}
-                  className={`btn whitespace-nowrap !px-3 !py-2 text-sm ${date === d ? "btn-primary" : "btn-ghost"}`}>{dayLabel(d, today)}</button>
+                  className={`btn whitespace-nowrap !px-3 !py-2 text-sm ${date === d ? "btn-primary" : "btn-ghost"}`}>{day(d, today)}</button>
               ))}
             </div>
-            {slots === null ? <p className="text-sm text-black/60">Carico gli orari…</p>
-              : slots.length === 0 ? <p className="text-sm text-black/60">Nessun orario disponibile in questo giorno.</p>
+            {slots === null ? <p className="text-sm text-black/60">{t("Carico gli orari…")}</p>
+              : slots.length === 0 ? <p className="text-sm text-black/60">{t("Nessun orario disponibile in questo giorno.")}</p>
               : (
-                <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Orario">
+                <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label={t("Orario")}>
                   {slots.map(sl => (
                     <button type="button" key={sl.iso} role="radio" aria-checked={slot === sl.iso} disabled={!sl.available}
-                      title={sl.reason === "full" ? "Orario al completo" : sl.reason === "past" ? "Troppo vicino" : undefined}
+                      title={sl.reason === "full" ? t("Orario al completo") : sl.reason === "past" ? t("Troppo vicino") : undefined}
                       onClick={() => setSlot(sl.iso)}
                       className={`rounded-lg border px-1 py-2 text-sm font-medium ${slot === sl.iso ? "border-brand bg-brand text-white" : "border-black/15 bg-white"} ${sl.available ? "" : "opacity-40 line-through"}`}>
                       {sl.time}
@@ -137,32 +138,32 @@ export default function Checkout({ config, byId, cart, onClose }: {
           </fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><label className="label" htmlFor="co-name">Nome e cognome</label><input id="co-name" className="input" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required /></div>
-            <div><label className="label" htmlFor="co-phone">Telefono</label><input id="co-phone" className="input" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="co-name">{t("Nome e cognome")}</label><input id="co-name" className="input" autoComplete="name" value={name} onChange={e => setName(e.target.value)} required /></div>
+            <div><label className="label" htmlFor="co-phone">{t("Telefono")}</label><input id="co-phone" className="input" type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required /></div>
           </div>
-          <div><label className="label" htmlFor="co-email">Email (facoltativa, per la ricevuta)</label><input id="co-email" className="input" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></div>
+          <div><label className="label" htmlFor="co-email">{t("Email (facoltativa, per la ricevuta)")}</label><input id="co-email" className="input" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} /></div>
           {channel === "DELIVERY" && (
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2"><label className="label" htmlFor="co-addr">Indirizzo (via, civico, scala/interno)</label><input id="co-addr" className="input" autoComplete="street-address" value={address} onChange={e => setAddress(e.target.value)} /></div>
-              <div><label className="label" htmlFor="co-city">Città</label><input id="co-city" className="input" autoComplete="address-level2" value={city} onChange={e => setCity(e.target.value)} /></div>
+              <div className="sm:col-span-2"><label className="label" htmlFor="co-addr">{t("Indirizzo (via, civico, scala/interno)")}</label><input id="co-addr" className="input" autoComplete="street-address" value={address} onChange={e => setAddress(e.target.value)} /></div>
+              <div><label className="label" htmlFor="co-city">{t("Città")}</label><input id="co-city" className="input" autoComplete="address-level2" value={city} onChange={e => setCity(e.target.value)} /></div>
             </div>
           )}
-          <div><label className="label" htmlFor="co-notes">Note per la cucina o il fattorino (facoltative)</label><textarea id="co-notes" className="input" rows={2} maxLength={300} value={notes} onChange={e => setNotes(e.target.value)} /></div>
+          <div><label className="label" htmlFor="co-notes">{t("Note per la cucina o il fattorino (facoltative)")}</label><textarea id="co-notes" className="input" rows={2} maxLength={300} value={notes} onChange={e => setNotes(e.target.value)} /></div>
 
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1 h-5 w-5" checked={privacy} onChange={e => setPrivacy(e.target.checked)} />
-            <span>Ho letto l'<Link href="/privacy" className="underline" target="_blank">informativa privacy</Link> e acconsento al trattamento dei dati per questo ordine.</span>
+            <span>{t("Ho letto l'")}<Link href="/privacy" className="underline" target="_blank">{t("informativa privacy")}</Link>{t(" e acconsento al trattamento dei dati per questo ordine.")}</span>
           </label>
 
           <div className="card space-y-1 p-3 text-sm">
-            <div className="flex justify-between"><span>Prodotti</span><span>{formatEUR(subtotal)}</span></div>
-            {fee > 0 && <div className="flex justify-between"><span>Consegna</span><span>{formatEUR(fee)}</span></div>}
-            <div className="flex justify-between border-t border-black/10 pt-1 text-lg font-bold"><span>Totale</span><span>{formatEUR(subtotal + fee)}</span></div>
-            <p className="text-black/60">Pagamento online con carta{config.paymentMode === "simulated" ? " (in prova: nessun addebito)" : ""}.</p>
+            <div className="flex justify-between"><span>{t("Prodotti")}</span><span>{money(subtotal)}</span></div>
+            {fee > 0 && <div className="flex justify-between"><span>{t("Consegna")}</span><span>{money(fee)}</span></div>}
+            <div className="flex justify-between border-t border-black/10 pt-1 text-lg font-bold"><span>{t("Totale")}</span><span>{money(subtotal + fee)}</span></div>
+            <p className="text-black/60">{t("Pagamento online con carta")}{config.paymentMode === "simulated" ? t(" (in prova: nessun addebito)") : ""}.</p>
           </div>
 
           {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-          <button className="btn btn-primary w-full" disabled={busy}>{busy ? "Un attimo…" : `Paga con carta · ${formatEUR(subtotal + fee)}`}</button>
+          <button className="btn btn-primary w-full" disabled={busy}>{busy ? t("Un attimo…") : t("Paga con carta · {total}", { total: money(subtotal + fee) })}</button>
           {problem && !busy && <p className="text-center text-sm text-black/60">{problem}</p>}
         </form>
       </div>

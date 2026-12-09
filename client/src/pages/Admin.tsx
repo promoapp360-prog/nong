@@ -16,13 +16,12 @@ const euroToCents = (v: string) => Math.round(parseFloat(v.replace(",", ".")) * 
 const centsToEuro = (c: number) => (c / 100).toFixed(2).replace(".", ",");
 
 function Login({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [err, setErr] = useState("");
+  const [password, setPassword] = useState(""); const [err, setErr] = useState("");
   return (
     <main className="mx-auto mt-16 max-w-sm px-4">
       <h1 className="text-2xl font-bold">Area riservata</h1><p className="text-black/60">Nong Jia Le · gestione ordini</p>
-      <form className="card mt-6 space-y-3 p-4" onSubmit={async e => { e.preventDefault(); setErr(""); try { await api("/api/admin/login", { json: { email, password } }); onDone(); } catch (x) { setErr((x as Error).message); } }}>
-        <div><label className="label" htmlFor="a-email">Email</label><input id="a-email" className="input" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} required /></div>
-        <div><label className="label" htmlFor="a-pw">Password</label><input id="a-pw" className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></div>
+      <form className="card mt-6 space-y-3 p-4" onSubmit={async e => { e.preventDefault(); setErr(""); try { await api("/api/admin/login", { json: { password } }); onDone(); } catch (x) { setErr((x as Error).message); } }}>
+        <div><label className="label" htmlFor="a-pw">Password</label><input id="a-pw" className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required autoFocus /></div>
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <button className="btn btn-primary w-full">Accedi</button>
       </form>
@@ -204,12 +203,12 @@ function SettingsForm() {
 }
 
 export default function Admin() {
-  const [me, setMe] = useState<string | null | undefined>(undefined);
+  const [me, setMe] = useState<boolean | null | undefined>(undefined);
   const [tab, setTab] = useState<"orders" | "menu" | "settings">("orders");
-  useEffect(() => { api<{ email: string }>("/api/admin/me").then(r => setMe(r.email)).catch(() => setMe(null)); }, []);
+  useEffect(() => { api("/api/admin/me").then(() => setMe(true)).catch(() => setMe(null)); }, []);
   useEffect(() => { document.title = "Gestione ordini · Nong Jia Le"; }, []);
   if (me === undefined) return <p className="p-6">Caricamento…</p>;
-  if (me === null) return <Login onDone={() => api<{ email: string }>("/api/admin/me").then(r => setMe(r.email))} />;
+  if (me === null) return <Login onDone={() => setMe(true)} />;
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16">
       <header className="flex flex-wrap items-center gap-2 py-4">
