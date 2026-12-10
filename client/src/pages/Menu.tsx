@@ -20,13 +20,36 @@ function Stepper({ qty, onChange, disabled, label }: { qty: number; onChange: (n
   );
 }
 
+function PhotoViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
+  const { t } = useI18n();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/80 p-4" onClick={onClose}>
+      <img src={src} alt={title} className="max-h-[78vh] max-w-full rounded-2xl object-contain shadow-2xl" />
+      <p className="text-center font-medium text-white">{title}</p>
+      <button type="button" autoFocus className="btn !bg-white !text-ink" onClick={onClose}>{t("Chiudi")}</button>
+    </div>
+  );
+}
+
 function ProductRow({ p, qty, setQty }: { p: Product; qty: number; setQty: (id: number, n: number) => void }) {
   const { t, money, name } = useI18n();
   const title = name(p.name, p.nameEn);
   const desc = name(p.description ?? "", p.descriptionEn);
+  const [zoom, setZoom] = useState(false);
   return (
-    <li className={`flex items-start justify-between gap-3 py-3 ${p.available ? "" : "opacity-50"}`}>
-      <div className="min-w-0">
+    <li className={`flex items-start gap-3 py-3 ${p.available ? "" : "opacity-50"}`}>
+      {p.imageUrl && (
+        <button type="button" onClick={() => setZoom(true)} aria-label={`${t("Ingrandisci la foto")}: ${title}`} className="shrink-0 overflow-hidden rounded-xl ring-1 ring-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand">
+          <img src={p.imageUrl} alt={title} loading="lazy" decoding="async" width={96} height={96} className="h-20 w-20 object-cover sm:h-24 sm:w-24" />
+        </button>
+      )}
+      {zoom && p.imageUrl && <PhotoViewer src={p.imageUrl} title={title} onClose={() => setZoom(false)} />}
+      <div className="min-w-0 flex-1">
         <p className="font-medium leading-snug">{title}</p>
         {desc && <p className="text-sm text-black/60">{desc}</p>}
         {p.allergens.length > 0 && <p className="text-xs text-black/50">{t("Allergeni: {list}", { list: p.allergens.join(", ") })}</p>}

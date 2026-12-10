@@ -1,6 +1,6 @@
 // Service worker minimale: rende l'app installabile e mostra una pagina anche senza rete.
 // Non mette MAI in cache le chiamate /api (ordini, pagamenti, area gestione).
-const VERSION = "nong-v3";
+const VERSION = "nong-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", event => {
@@ -24,7 +24,7 @@ self.addEventListener("fetch", event => {
     return;
   }
   // File dell'app (con nome che cambia a ogni versione) e icone: prima la copia salvata.
-  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/images/")) {
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/images/") || url.pathname.startsWith("/photos/")) {
     event.respondWith(
       caches.match(req).then(hit => hit || fetch(req).then(res => {
         if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }

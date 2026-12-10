@@ -52,7 +52,7 @@ export const EN: Record<string, string> = {
   "Orari di apertura": "Opening hours", "Chiuso": "Closed", "Dove siamo": "Find us",
   "Consegna a domicilio: {fee} · minimo {min}": "Home delivery: {fee} · minimum {min}",
   "Apri in Mappe": "Open in Maps", "I recapiti saranno disponibili a breve.": "Contact details coming soon.",
-  "Hai fame?": "Hungry?",
+  "Hai fame?": "Hungry?", "Ingrandisci la foto": "Enlarge photo",
   "Apri il menu del sito": "Open site menu", "Chiudi il menu": "Close menu", "Il locale": "The restaurant",
   "Dove siamo e orari": "Find us & opening hours", "Ordina da asporto": "Order takeaway", "Ordina con consegna": "Order delivery", "Ordina al tavolo": "Order at your table",
   "Chiamaci": "Call us", "Cucina cinese tradizionale, come in famiglia": "Traditional Chinese cooking, family style",

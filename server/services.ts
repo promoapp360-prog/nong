@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
-import { adminUsers, categories, orderItems, orders, products, settings as settingsTable } from "@shared/schema";
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { adminUsers, categories, images, orderItems, orders, products, settings as settingsTable } from "@shared/schema";
 import { DEFAULT_SETTINGS, settingsSchema, type Settings } from "@shared/settings";
 import { isValidSlot, slotsForDate, type Channel } from "@shared/slots";
 import { addDays, romeToDate } from "@shared/time";
@@ -190,4 +190,54 @@ export async function changeStatus(db: Db, id: string, to: string, now: Date) {
   const [row] = await db.update(orders).set(patch).where(and(eq(orders.id, id), eq(orders.status, data.order.status))).returning();
   if (!row) throw new HttpError(409, "L'ordine è stato modificato da un altro dispositivo. Ricarica.");
   return { order: row, refundNeeded };
+}
+
+// ---- Foto dei piatti ----
+
+/** Foto fornite dal locale, copiate in client/public/photos. Si assegnano una volta sola (poi Gestione le cambia da Admin). */
+export const DEFAULT_PHOTOS: Record<string, string> = {
+  "Costine di maiale sale e pepe": "/photos/costine-sale-e-pepe.jpg",
+  "Pollo in pentola (piccante)": "/photos/pollo-in-pentola.jpg",
+  "Granchio in pentola (piccante)": "/photos/granchio-in-pentola.jpg",
+  "Cetrioli con salsa": "/photos/cetrioli-con-salsa.jpg",
+  "Uova centenarie con doufu": "/photos/uova-centenarie-con-doufu.jpg",
+};
+const PHOTOS_MARKER = "marker:defaultPhotosV1";
+
+/** Assegna le foto iniziali ai piatti che non ne hanno. Se Gestione le toglie, non vengono rimesse. */
+export async function applyDefaultPhotos(db: Db) {
+  const [done] = await db.select().from(settingsTable).where(eq(settingsTable.key, PHOTOS_MARKER));
+  if (done) return 0;
+  const any = await db.select({ id: products.id }).from(products).limit(1);
+  if (!any.length) return 0; // menu ancora vuoto: si riproverà al prossimo avvio
+  let n = 0;
+  for (const [name, url] of Object.entries(DEFAULT_PHOTOS)) {
+    const rows = await db.update(products).set({ imageUrl: url }).where(and(eq(products.name, name), isNull(products.imageUrl))).returning({ id: products.id });
+    n += rows.length;
+  }
+  await db.insert(settingsTable).values({ key: PHOTOS_MARKER, value: { at: new Date().toISOString(), n } }).onConflictDoNothing();
+  return n;
+}
+
+const UPLOAD_URL = /^\/api\/images\/(\d+)$/;
+
+/** Toglie dal database una foto caricata che non è più usata da nessun piatto. */
+export async function dropImageIfUnused(db: Db, url: string | null | undefined) {
+  const m = url ? UPLOAD_URL.exec(url) : null;
+  if (!m) return;
+  const used = await db.select({ id: products.id }).from(products).where(eq(products.imageUrl, url!)).limit(1);
+  if (!used.length) await db.delete(images).where(eq(images.id, Number(m[1])));
+}
+
+/** Foto caricate e mai salvate su un piatto (per esempio finestra chiusa senza salvare), vecchie di oltre un giorno. */
+export async function sweepUnusedImages(db: Db) {
+  await db.execute(sql`delete from images where created_at < now() - interval '1 day' and not exists (select 1 from products where products.image_url = '/api/images/' || images.id::text)`);
+}
+
+/** Riconosce il formato dai primi byte (non ci si fida del tipo dichiarato dal browser). */
+export function sniffImage(b: Uint8Array): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 12 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length > 12 && String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "image/webp";
+  return null;
 }

@@ -1,4 +1,4 @@
-import { pgTable, text, integer, boolean, timestamp, jsonb, serial, uniqueIndex, index } from "drizzle-orm/pg-core";
+import { pgTable, text, integer, boolean, timestamp, jsonb, serial, uniqueIndex, index, customType } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Importi sempre in centesimi (interi) per evitare errori di arrotondamento.
@@ -66,6 +66,16 @@ export const orderItems = pgTable("order_items", {
   unitCents: integer("unit_cents").notNull(), // copia del prezzo al momento dell'ordine
   quantity: integer("quantity").notNull(),
 }, t => [index("order_items_order_idx").on(t.orderId)]);
+
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
+
+// Foto caricate da Gestione (il disco del server non è persistente: stanno nel database, già ridotte nel browser).
+export const images = pgTable("images", {
+  id: serial("id").primaryKey(),
+  mime: text("mime").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const settings = pgTable("settings", {
   key: text("key").primaryKey(),

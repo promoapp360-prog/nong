@@ -87,3 +87,10 @@ Il sito clienti è in italiano e inglese. Le traduzioni dei piatti (`shared/menu
 
 ## Fase 2 (non inclusa)
 Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal personale, foto dei piatti, rimborsi automatici da Stripe, area gestione in inglese, cinese.
+
+## Foto dei piatti
+
+- In **Admin → Menu → Modifica** di ogni piatto: *Carica foto*, *Cambia foto*, *Rimuovi foto* (poi «Salva»). La foto viene ridotta dal browser (lato lungo 1000 px) e salvata nel database, quindi resta anche dopo un nuovo deploy.
+- Le prime cinque foto (costine, pollo, granchio, cetrioli, uova centenarie) sono in `client/public/photos/` e si assegnano da sole ai piatti con lo stesso nome al primo avvio; se Gestione le toglie o le cambia non vengono rimesse.
+- La tabella `images` si crea da sola all'avvio (non serve `npm run db:push`).
+- Nel menu la foto compare in miniatura e si ingrandisce con un tocco; in home le specialità con foto vengono per prime.

@@ -3,7 +3,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { z } from "zod";
-import { adminUsers, categories, orderItems, orders, products } from "@shared/schema";
+import { adminUsers, categories, images, orderItems, orders, products } from "@shared/schema";
 import { orderInputSchema } from "@shared/order";
 import { slugify } from "@shared/menu-data";
 import { settingsSchema } from "@shared/settings";
@@ -12,7 +12,7 @@ import type { Db } from "./db";
 import { handleStripeEvent, startPayment, verifyStripeSignature, type PaymentConfig } from "./payments";
 import {
   ADMIN_ID, HttpError, changeStatus, createOrder, expireStale, getSettings, loadMenu, orderWithItems,
-  markPaid, saveSettings, slotsFor,
+  markPaid, saveSettings, slotsFor, dropImageIfUnused, sniffImage, sweepUnusedImages,
 } from "./services";
 
 export type AppOptions = {
@@ -85,6 +85,8 @@ export function createApp(opts: AppOptions) {
     res.json({ received: true, result: await handleStripeEvent(db, event, now()) });
   }));
 
+  // Le foto dei piatti arrivano come JSON (base64) già ridotte dal browser: solo questa rotta accetta corpi più grandi.
+  app.use("/api/admin/images", express.json({ limit: "3mb" }));
   app.use(express.json({ limit: "100kb" }));
   app.use(session({
     store: opts.sessionStore, secret: opts.sessionSecret, name: "nong_admin", resave: false, saveUninitialized: false,
@@ -97,6 +99,16 @@ export function createApp(opts: AppOptions) {
     res.json({ paymentMode: payments.mode, settings: s, dates: selectableDates(s, now()) });
   }));
   app.get("/api/menu", wrap(async (_req, res) => { res.json(await loadMenu(db)); }));
+  // Foto caricate da Gestione: l'id non viene mai riusato, quindi si può tenere in cache a lungo.
+  app.get("/api/images/:id", wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    const [img] = Number.isInteger(id) ? await db.select().from(images).where(eq(images.id, id)) : [];
+    if (!img) throw new HttpError(404, "Foto non trovata");
+    res.setHeader("Content-Type", img.mime);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(Buffer.from(img.data));
+  }));
 
   app.get("/api/slots", wrap(async (req, res) => {
     const q = z.object({ channel: z.enum(["PICKUP", "DELIVERY"]), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).safeParse(req.query);
@@ -229,7 +241,9 @@ export function createApp(opts: AppOptions) {
     res.json({ ok: true });
   }));
   admin.delete("/products/:id", wrap(async (req, res) => {
+    const [p] = await db.select({ imageUrl: products.imageUrl }).from(products).where(eq(products.id, Number(req.params.id)));
     await db.delete(products).where(eq(products.id, Number(req.params.id)));
+    await dropImageIfUnused(db, p?.imageUrl);
     res.json({ ok: true });
   }));
   admin.post("/products/:id/move", wrap(async (req, res) => {
@@ -250,15 +264,19 @@ export function createApp(opts: AppOptions) {
     name: z.string().trim().min(1).max(160).optional(), nameEn: z.string().trim().max(160).nullable().optional(),
     descriptionEn: z.string().trim().max(400).nullable().optional(), description: z.string().trim().max(400).nullable().optional(),
     priceCents: z.number().int().min(0).max(1_000_000).optional(), available: z.boolean().optional(),
-    popular: z.boolean().optional(), imageUrl: z.string().url().max(500).nullable().optional(),
+    popular: z.boolean().optional(),
+    // Foto del sito (/photos/…, /api/images/…) oppure un indirizzo https esterno.
+    imageUrl: z.string().max(500).regex(/^(\/(?!\/)[A-Za-z0-9_\-./]+|https:\/\/\S+)$/).nullable().optional(),
     categoryId: z.number().int().positive().optional(),
     allergens: z.array(z.string().trim().min(1).max(40)).max(14).optional(),
   });
   admin.patch("/products/:id", wrap(async (req, res) => {
     const b = productPatch.safeParse(req.body);
     if (!b.success) throw new HttpError(400, "Dati prodotto non validi");
+    const [before] = await db.select({ imageUrl: products.imageUrl }).from(products).where(eq(products.id, Number(req.params.id)));
     const [row] = await db.update(products).set(b.data).where(eq(products.id, Number(req.params.id))).returning();
     if (!row) throw new HttpError(404, "Prodotto non trovato");
+    if (b.data.imageUrl !== undefined && before?.imageUrl !== row.imageUrl) await dropImageIfUnused(db, before?.imageUrl);
     res.json(row);
   }));
   admin.post("/products", wrap(async (req, res) => {
@@ -269,6 +287,19 @@ export function createApp(opts: AppOptions) {
     const inCat = await db.select({ id: products.id }).from(products).where(eq(products.categoryId, cat.id));
     const [row] = await db.insert(products).values({ ...b.data, position: inCat.length }).returning();
     res.status(201).json(row);
+  }));
+
+  // Caricamento di una foto (JPEG, PNG o WebP, al massimo 1,5 MB): ritorna l'indirizzo da salvare sul piatto.
+  admin.post("/images", wrap(async (req, res) => {
+    const b = z.object({ data: z.string().min(100).max(2_200_000) }).safeParse(req.body);
+    if (!b.success) throw new HttpError(400, "Foto non valida");
+    const bytes = Buffer.from(b.data.data.replace(/^data:[^,]*,/, ""), "base64");
+    if (bytes.length > 1_500_000) throw new HttpError(413, "Foto troppo grande (massimo 1,5 MB).");
+    const mime = sniffImage(bytes);
+    if (!mime) throw new HttpError(400, "Formato non supportato: usa una foto JPEG, PNG o WebP.");
+    const [row] = await db.insert(images).values({ mime, data: bytes }).returning({ id: images.id });
+    await sweepUnusedImages(db).catch(() => {});
+    res.status(201).json({ url: `/api/images/${row.id}` });
   }));
 
   admin.get("/settings", wrap(async (_req, res) => { res.json(await getSettings(db)); }));

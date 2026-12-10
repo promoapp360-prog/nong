@@ -40,7 +40,7 @@ export default function Landing() {
   const about = (lang === "en" ? r?.aboutEn : r?.about)?.trim() || t("Nong Jia Le (农家乐) è il nome dei ristoranti di campagna cinesi, dove si mangia in famiglia piatti semplici e genuini. Dal maggio 2026 portiamo questa cucina tradizionale a Castronno, in provincia di Varese: ordina online e ritira al locale, fatti portare tutto a casa o mangia comodamente al tavolo.");
   const accepting = !!s && s.acceptingOrders && (s.pickupEnabled || s.deliveryEnabled || s.dineInEnabled);
   const modes = (["PICKUP", "DELIVERY", "DINE_IN"] as Mode[]).filter(m => s ? (m === "PICKUP" ? s.pickupEnabled : m === "DELIVERY" ? s.deliveryEnabled : s.dineInEnabled) : m !== "DINE_IN");
-  const popular = (menu ?? []).flatMap(c => c.products).filter(p => p.popular && p.available).slice(0, 6);
+  const popular = (menu ?? []).flatMap(c => c.products).filter(p => p.popular && p.available).sort((a, b) => Number(!!b.imageUrl) - Number(!!a.imageUrl)).slice(0, 6); // prima quelli con la foto
   const dishes = (menu ?? []).reduce((n, c) => n + c.products.length, 0);
   const tel = r?.phone?.replace(/[^\d+]/g, "");
   const order = (m: Mode) => { st.setMode(m); go("/menu"); };
@@ -124,9 +124,12 @@ export default function Landing() {
             <h2 id="fav" className="font-display text-3xl font-bold">{t("Le nostre specialità")}</h2>
             <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {popular.map(p => (
-                <li key={p.id} className="card flex items-center justify-between gap-3 p-4">
-                  <span className="font-medium leading-snug">{name(p.name, p.nameEn)}</span>
-                  <span className="shrink-0 rounded-full bg-gold/25 px-3 py-1 text-sm font-bold text-gold-dark">{money(p.priceCents)}</span>
+                <li key={p.id} className="card overflow-hidden">
+                  {p.imageUrl && <img src={p.imageUrl} alt={name(p.name, p.nameEn)} loading="lazy" decoding="async" width={600} height={450} className="aspect-[4/3] w-full object-cover" />}
+                  <div className="flex items-center justify-between gap-3 p-4">
+                    <span className="font-medium leading-snug">{name(p.name, p.nameEn)}</span>
+                    <span className="shrink-0 rounded-full bg-gold/25 px-3 py-1 text-sm font-bold text-gold-dark">{money(p.priceCents)}</span>
+                  </div>
                 </li>
               ))}
             </ul>

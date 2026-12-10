@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Product } from "@/lib/api";
 import { Modal, centsToEuro, euroToCents } from "./ui";
+import { photoToBase64 } from "@/lib/image";
 
 type Cat = { id: number; name: string; nameEn: string | null; slug: string; position: number };
 type Prod = Product & { position: number };
@@ -33,8 +34,10 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
     name: prod?.name ?? "", nameEn: prod?.nameEn ?? "", description: prod?.description ?? "", descriptionEn: prod?.descriptionEn ?? "",
     price: prod ? centsToEuro(prod.priceCents) : "", categoryId: prod?.categoryId ?? categoryId,
     allergens: (prod?.allergens ?? []).join(", "), popular: prod?.popular ?? false, available: prod?.available ?? true,
+    imageUrl: prod?.imageUrl ?? "",
   });
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(p => ({ ...p, [k]: v }));
   return (
     <Modal title={prod ? "Modifica piatto" : "Nuovo piatto"} onClose={onClose}>
@@ -44,7 +47,7 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
         if (!Number.isFinite(priceCents) || priceCents < 0) { setErr("Inserisci un prezzo valido, per esempio 8,50."); return; }
         const body = {
           name: f.name.trim(), nameEn: f.nameEn.trim() || null, description: f.description.trim() || null, descriptionEn: f.descriptionEn.trim() || null,
-          priceCents, categoryId: f.categoryId, popular: f.popular, available: f.available,
+          priceCents, categoryId: f.categoryId, popular: f.popular, available: f.available, imageUrl: f.imageUrl || null,
           allergens: f.allergens.split(",").map(x => x.trim()).filter(Boolean),
         };
         try {
@@ -60,6 +63,31 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
           <div><label className="label" htmlFor="p-price">Prezzo (€)</label><input id="p-price" className="input" inputMode="decimal" value={f.price} onChange={e => set("price", e.target.value)} placeholder="8,50" required /></div>
           <div><label className="label" htmlFor="p-cat">Categoria</label>
             <select id="p-cat" className="input" value={f.categoryId} onChange={e => set("categoryId", Number(e.target.value))}>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+        </div>
+        <div>
+          <span className="label">Foto del piatto (facoltativa)</span>
+          <div className="mt-1 flex items-center gap-3">
+            {f.imageUrl
+              ? <img src={f.imageUrl} alt="" className="h-24 w-24 shrink-0 rounded-xl object-cover ring-1 ring-black/10" />
+              : <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl bg-black/5 text-center text-xs text-black/45">Nessuna foto</div>}
+            <div className="flex flex-col items-start gap-2">
+              <label className={`btn btn-ghost cursor-pointer !py-2 text-sm ${busy ? "pointer-events-none opacity-60" : ""}`}>
+                {busy ? "Carico la foto…" : f.imageUrl ? "Cambia foto" : "Carica foto"}
+                <input type="file" accept="image/*" className="sr-only" disabled={busy} onChange={async e => {
+                  const file = e.target.files?.[0]; e.target.value = "";
+                  if (!file) return;
+                  setErr(""); setBusy(true);
+                  try {
+                    const data = await photoToBase64(file);
+                    const r = await api<{ url: string }>("/api/admin/images", { json: { data } });
+                    set("imageUrl", r.url);
+                  } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+                }} />
+              </label>
+              {f.imageUrl && <button type="button" className="text-sm font-semibold text-red-700 underline" onClick={() => set("imageUrl", "")}>Rimuovi foto</button>}
+              <p className="text-xs text-black/50">La foto viene salvata premendo «Salva».</p>
+            </div>
+          </div>
         </div>
         <div><label className="label" htmlFor="p-all">Allergeni (separati da virgola, facoltativi)</label><input id="p-all" className="input" value={f.allergens} onChange={e => set("allergens", e.target.value)} placeholder="glutine, soia, crostacei" /></div>
         <label className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={f.popular} onChange={e => set("popular", e.target.checked)} />In evidenza («Scelti per te»)</label>
@@ -130,6 +158,9 @@ export default function MenuManager() {
                 <ul className="divide-y divide-black/10">
                   {list.map((p, pi) => (
                     <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                      {p.imageUrl
+                        ? <img src={p.imageUrl} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-lg object-cover ring-1 ring-black/10" />
+                        : <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-black/5 text-xs text-black/30">—</span>}
                       <div className={`min-w-0 flex-1 ${p.available ? "" : "opacity-55"}`}>
                         <p className="text-sm font-medium">{p.popular && <span title="In evidenza" className="mr-1 text-gold-dark">★</span>}{p.name}{!p.available && <span className="ml-2 rounded bg-black/10 px-1.5 text-xs">Esaurito</span>}</p>
                         {p.nameEn && <p className="truncate text-xs text-black/45">{p.nameEn}</p>}
