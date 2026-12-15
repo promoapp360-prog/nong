@@ -4,7 +4,7 @@ import { Modal, centsToEuro, euroToCents } from "./ui";
 import { photoToBase64 } from "@/lib/image";
 
 type Cat = { id: number; name: string; nameEn: string | null; slug: string; position: number };
-type Prod = Product & { position: number };
+type Prod = Product & { position: number; nameZh?: string | null };
 type Data = { categories: Cat[]; products: Prod[] };
 
 function CategoryEditor({ cat, onClose, onSaved }: { cat: Cat | null; onClose: () => void; onSaved: () => void }) {
@@ -31,7 +31,7 @@ function CategoryEditor({ cat, onClose, onSaved }: { cat: Cat | null; onClose: (
 
 function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { prod: Prod | null; categoryId: number; categories: Cat[]; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
-    name: prod?.name ?? "", nameEn: prod?.nameEn ?? "", description: prod?.description ?? "", descriptionEn: prod?.descriptionEn ?? "",
+    name: prod?.name ?? "", nameEn: prod?.nameEn ?? "", nameZh: prod?.nameZh ?? "", description: prod?.description ?? "", descriptionEn: prod?.descriptionEn ?? "",
     price: prod ? centsToEuro(prod.priceCents) : "", categoryId: prod?.categoryId ?? categoryId,
     allergens: (prod?.allergens ?? []).join(", "), popular: prod?.popular ?? false, available: prod?.available ?? true,
     imageUrl: prod?.imageUrl ?? "",
@@ -46,7 +46,7 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
         const priceCents = euroToCents(f.price);
         if (!Number.isFinite(priceCents) || priceCents < 0) { setErr("Inserisci un prezzo valido, per esempio 8,50."); return; }
         const body = {
-          name: f.name.trim(), nameEn: f.nameEn.trim() || null, description: f.description.trim() || null, descriptionEn: f.descriptionEn.trim() || null,
+          name: f.name.trim(), nameEn: f.nameEn.trim() || null, nameZh: f.nameZh.trim() || null, description: f.description.trim() || null, descriptionEn: f.descriptionEn.trim() || null,
           priceCents, categoryId: f.categoryId, popular: f.popular, available: f.available, imageUrl: f.imageUrl || null,
           allergens: f.allergens.split(",").map(x => x.trim()).filter(Boolean),
         };
@@ -57,6 +57,7 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
       }}>
         <div><label className="label" htmlFor="p-name">Nome (italiano)</label><input id="p-name" className="input" value={f.name} onChange={e => set("name", e.target.value)} required autoFocus /></div>
         <div><label className="label" htmlFor="p-en">Nome in inglese</label><input id="p-en" className="input" value={f.nameEn} onChange={e => set("nameEn", e.target.value)} /></div>
+        <div><label className="label" htmlFor="p-zh">Nome in cinese 中文名 (solo per il ticket di cucina)</label><input id="p-zh" lang="zh" className="input" value={f.nameZh} onChange={e => set("nameZh", e.target.value)} placeholder="es. 椒盐排骨" /></div>
         <div><label className="label" htmlFor="p-desc">Descrizione (facoltativa)</label><textarea id="p-desc" className="input" rows={2} maxLength={400} value={f.description} onChange={e => set("description", e.target.value)} /></div>
         <div><label className="label" htmlFor="p-desc-en">Descrizione in inglese</label><textarea id="p-desc-en" className="input" rows={2} maxLength={400} value={f.descriptionEn} onChange={e => set("descriptionEn", e.target.value)} /></div>
         <div className="grid grid-cols-2 gap-3">

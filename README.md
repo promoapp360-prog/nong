@@ -94,3 +94,17 @@ Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal p
 - Le prime cinque foto (costine, pollo, granchio, cetrioli, uova centenarie) sono in `client/public/photos/` e si assegnano da sole ai piatti con lo stesso nome al primo avvio; se Gestione le toglie o le cambia non vengono rimesse.
 - La tabella `images` si crea da sola all'avvio (non serve `npm run db:push`).
 - Nel menu la foto compare in miniatura e si ingrandisce con un tocco; in home le specialità con foto vengono per prime.
+
+## Stampa automatica degli ordini (tablet o PC al banco)
+
+1. Collega al tablet/PC la stampante (meglio una da scontrino 80 mm) e impostala come **predefinita**.
+2. Per stampare senza la finestra di conferma, apri Chrome con l'opzione `--kiosk-printing`
+   (Windows: tasto destro sul collegamento di Chrome → Proprietà → in fondo a "Destinazione" aggiungi ` --kiosk-printing`).
+3. Apri **/admin → Ordini** e tocca **▶ 开始接单 · Avvia ricezione ordini** (una volta, all'apertura).
+4. Da quel momento ogni ordine pagato: suono ripetuto + schermata rossa «新订单 NUOVO ORDINE» finché qualcuno tocca **OK 好**, e stampa del ticket.
+
+- Il ticket riporta tipo (自取 ASPORTO / 外送 CONSEGNA / 桌 TAVOLO), orario, quantità e piatti, note, telefono e indirizzo.
+- Nome cinese dei piatti: **Admin → Menu → Modifica → Nome in cinese** (se vuoto, si stampa solo il nome italiano).
+- Ogni ticket si stampa una sola volta su quel tablet; per ristamparlo c'è il pulsante **🖨 Stampa 打印** sull'ordine.
+- Lo schermo resta acceso finché la ricezione è attiva (se il dispositivo lo permette). Usa **un solo** dispositivo in ricezione, altrimenti stampano entrambi.
+- Il nuovo campo `name_zh` si aggiunge da solo all'avvio: non serve `npm run db:push`.

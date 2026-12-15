@@ -26,6 +26,7 @@ const server = http.createServer(app);
 
 // Tabella delle foto caricate: si crea da sola, così non dipende da `npm run db:push`. Poi si assegnano le foto iniziali ai piatti.
 try {
+  await pool.query(`alter table products add column if not exists name_zh text`); // nome cinese per il ticket
   await pool.query(`create table if not exists images (id serial primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`);
   const n = await applyDefaultPhotos(db);
   if (n) console.log(`Foto iniziali assegnate a ${n} piatti`);

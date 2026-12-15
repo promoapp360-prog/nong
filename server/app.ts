@@ -188,7 +188,9 @@ export function createApp(opts: AppOptions) {
       ? or(inArray(orders.status, ["NEW", "PREPARING", "READY"]), and(eq(orders.status, "CANCELLED"), eq(orders.paymentStatus, "PAID")))
       : and(inArray(orders.status, ["COMPLETED", "CANCELLED"]), gte(orders.createdAt, since)))
       .orderBy(scope === "open" ? asc(orders.scheduledFor) : desc(orders.createdAt)).limit(200);
-    const items = rows.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id)) : [];
+    const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, unitCents: orderItems.unitCents, quantity: orderItems.quantity, nameZh: products.nameZh })
+      .from(orderItems).leftJoin(products, eq(products.id, orderItems.productId))
+      .where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id)) : [];
     res.json(rows.map(o => ({ ...o, publicToken: undefined, items: items.filter(i => i.orderId === o.id) })));
   }));
   admin.post("/orders/:id/status", wrap(async (req, res) => {
@@ -262,6 +264,7 @@ export function createApp(opts: AppOptions) {
   }));
   const productPatch = z.object({
     name: z.string().trim().min(1).max(160).optional(), nameEn: z.string().trim().max(160).nullable().optional(),
+    nameZh: z.string().trim().max(160).nullable().optional(),
     descriptionEn: z.string().trim().max(400).nullable().optional(), description: z.string().trim().max(400).nullable().optional(),
     priceCents: z.number().int().min(0).max(1_000_000).optional(), available: z.boolean().optional(),
     popular: z.boolean().optional(),

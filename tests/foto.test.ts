@@ -96,3 +96,16 @@ describe("foto dei piatti", () => {
     expect((await ctx.call("/api/images/abc")).status).toBe(404);
   });
 });
+
+describe("ticket di cucina", () => {
+  it("negli ordini per Gestione ogni piatto porta il nome cinese, se inserito", async () => {
+    expect((await ctx.call("/api/admin/products/1", { method: "PATCH", json: { nameZh: "椒盐排骨" } })).status).toBe(200);
+    const o = await ctx.call("/api/orders", { json: { idempotencyKey: crypto.randomUUID(), channel: "DINE_IN", tableNumber: "4", privacyAccepted: true, items: [{ productId: 1, quantity: 2 }, { productId: 2, quantity: 1 }] } });
+    expect(o.status).toBe(201);
+    await ctx.call(`/api/orders/${o.body.id}/simulate-payment`, { json: { token: o.body.token, outcome: "success" } });
+    const list = await ctx.call("/api/admin/orders?scope=open");
+    const mine = list.body.find((x: any) => x.id === o.body.id);
+    expect(mine.items[0]).toMatchObject({ quantity: 2, nameZh: "椒盐排骨" });
+    expect(mine.items[1].nameZh).toBeNull();
+  });
+});

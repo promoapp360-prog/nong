@@ -16,6 +16,7 @@ export const products = pgTable("products", {
   categoryId: integer("category_id").notNull().references(() => categories.id),
   name: text("name").notNull(),
   nameEn: text("name_en"),
+  nameZh: text("name_zh"), // nome in cinese, solo per il ticket di cucina
   description: text("description"),
   descriptionEn: text("description_en"),
   priceCents: integer("price_cents").notNull(),

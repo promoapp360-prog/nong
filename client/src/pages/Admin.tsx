@@ -6,11 +6,12 @@ import { ApiError, api, dateTimeIT, timeIT } from "@/lib/api";
 import MenuManager from "./admin/MenuManager";
 import Tables from "./admin/Tables";
 import { centsToEuro, euroToCents } from "./admin/ui";
+import { markPrinted, printTicket, printedIds } from "./admin/printing";
 
 type AdminOrder = {
   id: string; number: number; channel: "PICKUP" | "DELIVERY" | "DINE_IN"; tableNumber: string | null; status: string; paymentStatus: string; paymentProvider: string;
   customerName: string; phone: string; email: string | null; address: string | null; city: string | null; notes: string | null;
-  scheduledFor: string; totalCents: number; deliveryFeeCents: number; items: { name: string; unitCents: number; quantity: number }[];
+  scheduledFor: string; totalCents: number; deliveryFeeCents: number; items: { name: string; nameZh: string | null; unitCents: number; quantity: number }[];
 };
 const NEXT: Record<string, { to: string; label: string }> = {
   NEW: { to: "PREPARING", label: "Inizia preparazione" }, PREPARING: { to: "READY", label: "Segna pronto" }, READY: { to: "COMPLETED", label: "Consegnato / ritirato / servito" },
@@ -30,45 +31,79 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-function printOrder(o: AdminOrder) {
-  const w = window.open("", "_blank", "width=380,height=600"); if (!w) { alert("Consenti i pop-up per stampare la comanda."); return; }
-  const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-  w.document.write(`<html><head><title>Ordine ${o.number}</title><style>body{font:16px monospace;margin:8px}h1{font-size:22px;margin:0}hr{border:0;border-top:1px dashed #000}</style></head><body>
-  <h1>#${o.number} ${o.channel === "PICKUP" ? "ASPORTO" : o.channel === "DELIVERY" ? "CONSEGNA" : "TAVOLO " + esc(o.tableNumber ?? "")}</h1><div>${esc(dateTimeIT(o.scheduledFor))}</div><hr>
-  ${o.items.map(i => `<div><b>${i.quantity} ×</b> ${esc(i.name)}</div>`).join("")}<hr>
-  ${o.channel === "DINE_IN" ? "" : `<div>${esc(o.customerName)} · ${esc(o.phone)}</div>`}${o.address ? `<div>${esc(o.address)}, ${esc(o.city ?? "")}</div>` : ""}
-  ${o.notes ? `<div>NOTE: ${esc(o.notes)}</div>` : ""}<hr><div>Totale ${esc(formatEUR(o.totalCents))} · ${esc(PAYMENT_LABEL[o.paymentStatus] ?? "")}</div></body></html>`);
-  w.document.close(); w.focus(); w.print();
-}
-
 function Orders() {
   const [scope, setScope] = useState<"open" | "done">("open");
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [msg, setMsg] = useState("");
   const [only, setOnly] = useState<"ALL" | "PICKUP" | "DELIVERY" | "DINE_IN">("ALL");
-  const [sound, setSound] = useState(false);
+  // Ricezione ordini: si avvia con un tocco (il browser sblocca il suono solo dopo un tocco).
+  const [active, setActive] = useState(false);
+  const [autoPrint, setAutoPrint] = useState(() => { try { return localStorage.getItem("nong-autoprint") !== "0"; } catch { return true; } });
+  const [alarm, setAlarm] = useState<AdminOrder[]>([]);
   const seen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
+  const wake = useRef<{ release: () => Promise<void> } | null>(null);
 
   const beep = useCallback(() => {
     try {
-      const ctx = audio.current!; const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.connect(g); g.connect(ctx.destination); o.frequency.value = 880; g.gain.value = 0.2; o.start(); o.stop(ctx.currentTime + 0.4);
+      const ctx = audio.current!;
+      [0, 0.25, 0.5].forEach((t, i) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.connect(g); g.connect(ctx.destination); o.type = "square"; o.frequency.value = i === 1 ? 1175 : 880; g.gain.value = 0.25;
+        o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.18);
+      });
     } catch { /* audio non disponibile */ }
   }, []);
+
+  // Suono ripetuto finché qualcuno non tocca «OK».
+  useEffect(() => {
+    if (!alarm.length || !active) return;
+    beep(); const t = setInterval(beep, 2500); return () => clearInterval(t);
+  }, [alarm.length, active, beep]);
+
+  // Tiene lo schermo acceso mentre la ricezione è attiva (se il tablet lo permette).
+  useEffect(() => {
+    if (!active) return;
+    const lock = async () => { try { wake.current = await (navigator as unknown as { wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock.request("screen"); } catch { /* non supportato */ } };
+    lock();
+    const onVis = () => { if (document.visibilityState === "visible") lock(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); wake.current?.release().catch(() => {}); wake.current = null; };
+  }, [active]);
 
   const load = useCallback(async () => {
     try {
       const list = await api<AdminOrder[]>(`/api/admin/orders?scope=${scope}`);
       setOrders(list);
       if (scope === "open") {
-        const ids = new Set(list.filter(o => o.status === "NEW").map(o => o.id));
-        if (seen.current && [...ids].some(i => !seen.current!.has(i)) && sound) beep();
+        const fresh = list.filter(o => o.status === "NEW");
+        const ids = new Set(fresh.map(o => o.id));
+        const isNew = seen.current ? fresh.filter(o => !seen.current!.has(o.id)) : [];
         seen.current = ids;
+        if (active) {
+          if (autoPrint) {
+            const done = printedIds();
+            const toPrint = fresh.filter(o => !done.has(o.id));
+            markPrinted(toPrint.map(o => o.id));
+            toPrint.forEach((o, i) => setTimeout(() => printTicket(o), i * 1500));
+          }
+          if (isNew.length) setAlarm(a => [...a, ...isNew.filter(n => !a.some(x => x.id === n.id))]);
+        }
       }
     } catch (e) { setMsg((e as Error).message); }
-  }, [scope, sound, beep]);
+  }, [scope, active, autoPrint]);
   useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, [load]);
+
+  function start() {
+    audio.current ??= new AudioContext(); audio.current.resume().catch(() => {});
+    // Gli ordini già presenti all'avvio non si ristampano (si possono stampare a mano).
+    markPrinted(orders.filter(o => o.status === "NEW").map(o => o.id));
+    setActive(true); beep();
+  }
+  function toggleAutoPrint() {
+    const v = !autoPrint; setAutoPrint(v);
+    try { localStorage.setItem("nong-autoprint", v ? "1" : "0"); } catch { /* */ }
+  }
 
   async function change(o: AdminOrder, status: string) {
     if (status === "CANCELLED" && !confirm(`Annullare l'ordine n. ${o.number}?${o.paymentStatus === "PAID" ? " Il cliente ha già pagato." : ""}`)) return;
@@ -83,8 +118,29 @@ function Orders() {
     <section>
       <div className="flex flex-wrap items-center gap-2">
         {(["open", "done"] as const).map(s => <button key={s} className={`btn !py-2 ${scope === s ? "btn-primary" : "btn-ghost"}`} onClick={() => setScope(s)}>{s === "open" ? "Da preparare" : "Ultimi 3 giorni"}</button>)}
-        <button className="btn btn-ghost !py-2 ml-auto" aria-pressed={sound} onClick={() => { audio.current ??= new AudioContext(); setSound(v => !v); }}>{sound ? "🔔 Suono attivo" : "🔕 Attiva suono"}</button>
+        {active && (
+          <span className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">● In ricezione 接单中</span>
+            <button className="btn btn-ghost !py-2" aria-pressed={autoPrint} onClick={toggleAutoPrint}>{autoPrint ? "🖨 Stampa automatica: sì" : "🖨 Stampa automatica: no"}</button>
+            <button className="btn btn-ghost !py-2" onClick={() => setActive(false)}>Ferma</button>
+          </span>
+        )}
       </div>
+      {!active && scope === "open" && (
+        <button onClick={start} className="mt-3 w-full rounded-2xl bg-green-600 p-5 text-center text-white shadow-lg hover:bg-green-700">
+          <span className="block text-2xl font-bold">▶ 开始接单 · Avvia ricezione ordini</span>
+          <span className="mt-1 block text-sm text-white/90">Tocca all'apertura: suono e stampa automatica dei nuovi ordini. Lascia questa pagina aperta.</span>
+        </button>
+      )}
+      {alarm.length > 0 && active && (
+        <div role="alertdialog" aria-modal="true" aria-label="Nuovo ordine" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-brand p-6 text-center text-white">
+          <p className="text-5xl font-extrabold">新订单</p>
+          <p className="text-3xl font-bold">NUOVO ORDINE</p>
+          <p className="text-2xl">{alarm.map(o => `#${o.number} ${o.channel === "PICKUP" ? "自取 Asporto" : o.channel === "DELIVERY" ? "外送 Consegna" : `桌 ${o.tableNumber}`}`).join(" · ")}</p>
+          {autoPrint && <p className="text-lg text-white/85">🖨 Stampato · 已打印</p>}
+          <button autoFocus onClick={() => setAlarm([])} className="mt-4 rounded-2xl bg-white px-16 py-6 text-4xl font-extrabold text-brand shadow-xl">OK 好</button>
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Filtra per tipo">
         {([["ALL", "Tutti"], ["PICKUP", "🥡 Asporto"], ["DELIVERY", "🛵 Consegna"], ["DINE_IN", "🍽 Tavolo"]] as const).map(([k, l]) => (
           <button key={k} aria-pressed={only === k} className={`rounded-full border px-3 py-1 text-sm ${only === k ? "border-brand bg-brand text-white" : "border-black/15 bg-white"}`} onClick={() => setOnly(k)}>{l}</button>))}
@@ -107,7 +163,7 @@ function Orders() {
               {o.notes && <p className="text-sm italic">“{o.notes}”</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {NEXT[o.status] && <button className="btn btn-primary !py-2" onClick={() => change(o, NEXT[o.status].to)}>{NEXT[o.status].label}</button>}
-                <button className="btn btn-ghost !py-2" onClick={() => printOrder(o)}>Stampa</button>
+                <button className="btn btn-ghost !py-2" onClick={() => { printTicket(o); markPrinted([o.id]); }}>🖨 Stampa 打印</button>
                 {NEXT[o.status] && <button className="btn btn-ghost !py-2 text-red-700" onClick={() => change(o, "CANCELLED")}>Annulla</button>}
               </div>
             </article>
