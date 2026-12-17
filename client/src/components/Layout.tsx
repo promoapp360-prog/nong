@@ -5,15 +5,6 @@ import { useMode, type Mode } from "@/lib/mode";
 import { useSiteConfig } from "@/lib/config";
 import { HomeIcon, InfoIcon, MenuIcon, MODE_ICON, PhoneIcon, PinIcon } from "@/components/icons";
 
-export function TestBanner({ mode }: { mode?: string }) {
-  const { t } = useI18n();
-  if (mode !== "simulated") return null;
-  return (
-    <div role="status" className="bg-gold text-ink text-center text-sm font-semibold px-3 py-2">
-      {t("MODALITÀ PROVA · i pagamenti sono simulati, nessun addebito reale")}
-    </div>
-  );
-}
 
 /** Bandierine disegnate (le emoji delle bandiere non si vedono su Windows). */
 const FLAG: Record<"it" | "en" | "zh", JSX.Element> = {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type AppConfig, type MenuCategory, type Product } from "@/lib/api";
 import { useCart } from "@/lib/cart";
-import { Brand, Footer, Page, TestBanner } from "@/components/Layout";
+import { Brand, Footer, Page } from "@/components/Layout";
 import Checkout from "@/components/Checkout";
 import { useI18n } from "@/lib/i18n";
 import { applyTableFromUrl, useMode, type Mode } from "@/lib/mode";
@@ -143,7 +143,6 @@ export default function Menu() {
 
   return (
     <div className="pb-28">
-      <TestBanner mode={config?.paymentMode} />
       <Brand />
       <Page>
         {error && <p role="alert" className="mt-4 rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}

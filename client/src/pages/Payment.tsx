@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import { api, type AppConfig, type PublicOrder } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { Brand, Footer, Page, TestBanner } from "@/components/Layout";
+import { Brand, Footer, Page } from "@/components/Layout";
 
 export default function Payment() {
   const { t, money, name, error: errText, dateTime } = useI18n();
@@ -34,7 +34,6 @@ export default function Payment() {
   const expired = order && order.status !== "AWAITING_PAYMENT" && order.paymentStatus !== "PAID";
   return (
     <>
-      <TestBanner mode={config?.paymentMode ?? (order?.paymentProvider === "SIMULATED" ? "simulated" : undefined)} />
       <Brand small />
       <Page narrow>
         <h2 className="mt-6 text-2xl font-bold">{t("Pagamento")}</h2>

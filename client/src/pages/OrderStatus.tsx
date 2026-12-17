@@ -3,7 +3,7 @@ import { Link, useParams } from "wouter";
 import { api, type AppConfig, type PublicOrder } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { clearStoredCart } from "@/lib/cart";
-import { Brand, Footer, Page, TestBanner } from "@/components/Layout";
+import { Brand, Footer, Page } from "@/components/Layout";
 
 const STEPS = [["NEW", "Ricevuto"], ["PREPARING", "In preparazione"], ["READY", "Pronto"], ["COMPLETED", "Completato"]] as const;
 const PAY = { PENDING: "In attesa", PAID: "Pagato", FAILED: "Non riuscito", REFUNDED: "Rimborsato" } as const;
@@ -33,7 +33,6 @@ export default function OrderStatus() {
 
   return (
     <>
-      <TestBanner mode={config?.paymentMode} />
       <Brand small />
       <Page narrow>
         {error && <p role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-red-800">{error}</p>}

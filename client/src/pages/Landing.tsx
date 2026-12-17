@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { WEEKDAYS } from "@shared/settings";
 import { api, type AppConfig, type MenuCategory } from "@/lib/api";
-import { Brand, Footer, TestBanner } from "@/components/Layout";
+import { Brand, Footer } from "@/components/Layout";
 import { ClockIcon, MODE_ICON, PhoneIcon, PinIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n";
 import { useMode, type Mode } from "@/lib/mode";
@@ -47,7 +47,6 @@ export default function Landing() {
 
   return (
     <>
-      <TestBanner mode={config?.paymentMode} />
       <Brand sticky />
 
       {/* Apertura: immagine intera accanto al testo, due sole scelte chiare */}
