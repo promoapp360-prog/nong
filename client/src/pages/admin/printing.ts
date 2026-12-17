@@ -11,26 +11,30 @@ export type TicketOrder = {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-/** Ticket di cucina per stampante da scontrino (80 mm), con le parole chiave anche in cinese. */
+/** Ticket di cucina per stampante da scontrino (80 mm), tutto in cinese: il cuoco legge solo il cinese.
+ *  Se un piatto non ha ancora il nome cinese si stampa quello italiano (inserirlo da Admin → Menu). */
 export function ticketHtml(o: TicketOrder) {
-  const head = o.channel === "PICKUP" ? "自取 ASPORTO" : o.channel === "DELIVERY" ? "外送 CONSEGNA" : `桌 ${esc(o.tableNumber ?? "")} TAVOLO ${esc(o.tableNumber ?? "")}`;
-  const when = o.channel === "DINE_IN" ? `${esc(timeIT(o.scheduledFor))}` : `时间 ORE <b>${esc(timeIT(o.scheduledFor))}</b> · ${esc(dayIT(o.scheduledFor))}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>#${o.number}</title><style>
+  const head = o.channel === "PICKUP" ? "自取" : o.channel === "DELIVERY" ? "外送" : `${esc(o.tableNumber ?? "")}号桌`;
+  const when = o.channel === "DINE_IN" ? `下单 ${esc(timeIT(o.scheduledFor))}`
+    : `${o.channel === "PICKUP" ? "取餐时间" : "送达时间"} <b>${esc(timeIT(o.scheduledFor))}</b> · ${esc(dayIT(o.scheduledFor))}`;
+  const count = o.items.reduce((n, i) => n + i.quantity, 0);
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>#${o.number}</title><style>
 @page{size:80mm auto;margin:0}
-body{width:72mm;margin:2mm 4mm;font:15px/1.3 "Noto Sans SC","PingFang SC","Microsoft YaHei",Arial,sans-serif;color:#000}
-h1{font-size:26px;margin:0 0 2px;text-align:center}
-.num{font-size:34px;font-weight:800;text-align:center}
-.when{text-align:center;font-size:17px}
+body{width:72mm;margin:2mm 4mm;font:16px/1.35 "Noto Sans SC","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif;color:#000}
+h1{font-size:34px;margin:0;text-align:center}
+.num{font-size:30px;font-weight:800;text-align:center}
+.when{text-align:center;font-size:18px}
 hr{border:0;border-top:2px dashed #000;margin:6px 0}
-.it{display:flex;gap:6px;margin:5px 0}.q{font-size:22px;font-weight:800;min-width:42px}
-.zh{font-size:20px;font-weight:700}.small{font-size:13px}
+.it{display:flex;gap:6px;margin:6px 0;align-items:baseline}.q{font-size:24px;font-weight:800;min-width:44px}
+.zh{font-size:22px;font-weight:700}.it-name{font-size:13px}.small{font-size:14px}
 </style></head><body>
 <div class="num">#${o.number}</div><h1>${head}</h1><div class="when">${when}</div><hr>
-${o.items.map(i => `<div class="it"><span class="q">${i.quantity}×</span><span>${i.nameZh ? `<div class="zh">${esc(i.nameZh)}</div>` : ""}<div>${esc(i.name)}</div></span></div>`).join("")}<hr>
-${o.notes ? `<div><b>备注 NOTE:</b> ${esc(o.notes)}</div><hr>` : ""}
-${o.channel === "DINE_IN" ? "" : `<div>${esc(o.customerName)}</div><div><b>电话 ${esc(o.phone)}</b></div>`}
-${o.address ? `<div><b>地址</b> ${esc(o.address)}, ${esc(o.city ?? "")}</div>` : ""}
-<div class="small" style="margin-top:6px">合计 Totale ${esc(formatEUR(o.totalCents))} · ${o.paymentStatus === "PAID" ? "已付款 PAGATO" : "未付款 DA PAGARE"}</div>
+${o.items.map(i => `<div class="it"><span class="q">${i.quantity}×</span><span>${i.nameZh ? `<div class="zh">${esc(i.nameZh)}</div>` : `<div class="zh">${esc(i.name)}</div><div class="it-name">（无中文名）</div>`}</span></div>`).join("")}
+<div class="small">共 ${count} 份</div><hr>
+${o.notes ? `<div><b>顾客备注：</b>${esc(o.notes)}</div><hr>` : ""}
+${o.channel === "DINE_IN" ? "" : `<div>顾客：${esc(o.customerName)}</div><div><b>电话：${esc(o.phone)}</b></div>`}
+${o.address ? `<div><b>地址：</b>${esc(o.address)}, ${esc(o.city ?? "")}</div>` : ""}
+<div class="small" style="margin-top:6px">合计 ${esc(formatEUR(o.totalCents))} · ${o.paymentStatus === "PAID" ? "已付款" : "未付款"}</div>
 </body></html>`;
 }
 

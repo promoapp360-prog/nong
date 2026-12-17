@@ -114,3 +114,10 @@ Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal p
 - A ogni `npm run build` il service worker riceve una versione nuova (`scripts/stamp-sw.mjs`).
 - Chi ha l'app installata, alla riapertura (o entro un'ora), vede in basso **«È disponibile una nuova versione · Aggiorna»**: un tocco e l'app si ricarica con la versione nuova.
 - Nota sull'icona: Android la aggiorna da solo nel giro di qualche giorno; su iPhone l'icona già sulla schermata Home resta quella vecchia finché non si rimuove e si aggiunge di nuovo l'app.
+
+## Lingue: italiano, inglese, cinese
+
+- Il sito ha tre lingue (IT / EN / 中文), scelte dal cliente in alto o nel menu.
+- I nomi cinesi di categorie e piatti del menu iniziale sono in `shared/menu-zh.ts` e vengono copiati una sola volta all'avvio sui piatti che non li hanno; poi si correggono da **Admin → Menu** (campo «Nome in cinese»).
+- Il **ticket di cucina è tutto in cinese** (自取 / 外送 / N号桌, 取餐时间, quantità e nomi dei piatti, 顾客备注, 电话, 地址). Le note scritte dal cliente restano nella sua lingua.
+- Le colonne `name_zh` si aggiungono da sole all'avvio: non serve `npm run db:push`.

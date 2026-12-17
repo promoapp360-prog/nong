@@ -42,7 +42,7 @@ export default function Payment() {
         {order && (
           <div className="card mt-4 space-y-2 p-4">
             <p className="text-sm text-black/60">{t("Ordine n. {n}", { n: order.number })} · {order.channel === "DINE_IN" ? t("Tavolo {n}", { n: order.tableNumber ?? "" }) : `${order.channel === "PICKUP" ? t("asporto") : t("consegna")} ${dateTime(order.scheduledFor)}`}</p>
-            <ul className="text-sm">{order.items.map((i, n) => <li key={n}>{i.quantity} × {name(i.name, i.nameEn)}</li>)}</ul>
+            <ul className="text-sm">{order.items.map((i, n) => <li key={n}>{i.quantity} × {name(i.name, i.nameEn, i.nameZh)}</li>)}</ul>
             {order.deliveryFeeCents > 0 && <p className="text-sm">{t("Consegna: {fee}", { fee: money(order.deliveryFeeCents) })}</p>}
             <p className="border-t border-black/10 pt-2 text-xl font-bold">{t("Totale {total}", { total: money(order.totalCents) })}</p>
           </div>

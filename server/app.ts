@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import session from "express-session";
 import bcrypt from "bcryptjs";
-import { and, asc, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { adminUsers, categories, images, orderItems, orders, products } from "@shared/schema";
 import { orderInputSchema } from "@shared/order";
@@ -51,7 +51,7 @@ const publicOrder = (data: NonNullable<Awaited<ReturnType<typeof orderWithItems>
   customerName: data.order.customerName, tableNumber: data.order.tableNumber, address: data.order.address, city: data.order.city,
   scheduledFor: data.order.scheduledFor, subtotalCents: data.order.subtotalCents,
   deliveryFeeCents: data.order.deliveryFeeCents, totalCents: data.order.totalCents, notes: data.order.notes,
-  items: data.items.map(i => ({ name: i.name, nameEn: i.nameEn, unitCents: i.unitCents, quantity: i.quantity })),
+  items: data.items.map(i => ({ name: i.name, nameEn: i.nameEn, nameZh: i.nameZh, unitCents: i.unitCents, quantity: i.quantity })),
 });
 
 async function authorizedOrder(db: Db, req: Request) {
@@ -188,7 +188,7 @@ export function createApp(opts: AppOptions) {
       ? or(inArray(orders.status, ["NEW", "PREPARING", "READY"]), and(eq(orders.status, "CANCELLED"), eq(orders.paymentStatus, "PAID")))
       : and(inArray(orders.status, ["COMPLETED", "CANCELLED"]), gte(orders.createdAt, since)))
       .orderBy(scope === "open" ? asc(orders.scheduledFor) : desc(orders.createdAt)).limit(200);
-    const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, unitCents: orderItems.unitCents, quantity: orderItems.quantity, nameZh: products.nameZh })
+    const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, unitCents: orderItems.unitCents, quantity: orderItems.quantity, nameZh: sql<string | null>`coalesce(${orderItems.nameZh}, ${products.nameZh})` })
       .from(orderItems).leftJoin(products, eq(products.id, orderItems.productId))
       .where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id)) : [];
     res.json(rows.map(o => ({ ...o, publicToken: undefined, items: items.filter(i => i.orderId === o.id) })));
@@ -213,16 +213,16 @@ export function createApp(opts: AppOptions) {
   const moveBody = z.object({ dir: z.union([z.literal(-1), z.literal(1)]) });
 
   admin.post("/categories", wrap(async (req, res) => {
-    const b = z.object({ name: nameField, nameEn: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
+    const b = z.object({ name: nameField, nameEn: z.string().trim().max(120).nullable().optional(), nameZh: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
     if (!b.success) throw new HttpError(400, "Inserisci il nome della categoria");
     const all = await db.select().from(categories);
     const base = slugify(b.data.name) || "categoria"; let slug = base; let n = 2;
     while (all.some(c => c.slug === slug)) slug = `${base}-${n++}`;
-    const [row] = await db.insert(categories).values({ name: b.data.name, nameEn: b.data.nameEn || null, slug, position: all.length }).returning();
+    const [row] = await db.insert(categories).values({ name: b.data.name, nameEn: b.data.nameEn || null, nameZh: b.data.nameZh || null, slug, position: all.length }).returning();
     res.status(201).json(row);
   }));
   admin.patch("/categories/:id", wrap(async (req, res) => {
-    const b = z.object({ name: nameField.optional(), nameEn: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
+    const b = z.object({ name: nameField.optional(), nameEn: z.string().trim().max(120).nullable().optional(), nameZh: z.string().trim().max(120).nullable().optional() }).safeParse(req.body);
     if (!b.success || Object.keys(b.data).length === 0) throw new HttpError(400, "Dati non validi");
     const [row] = await db.update(categories).set(b.data).where(eq(categories.id, Number(req.params.id))).returning();
     if (!row) throw new HttpError(404, "Categoria non trovata");

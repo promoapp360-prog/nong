@@ -15,7 +15,9 @@ export function applyUpdate() {
 export function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
   let reloading = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloading) { reloading = true; location.reload(); } });
+  // Alla prima installazione non si ricarica nulla: solo quando si passa a una versione nuova.
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
   navigator.serviceWorker.register("/sw.js").then(reg => {
     const track = (sw: ServiceWorker | null) => {
       if (!sw) return;

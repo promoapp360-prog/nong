@@ -101,10 +101,10 @@ export default function Checkout({ config, byId, cart, onClose }: {
         <ul className="mt-3 divide-y divide-black/10 card px-3">
           {cart.lines.map(l => { const p = byId.get(l.productId); if (!p) return null; return (
             <li key={l.productId} className="flex items-center justify-between gap-2 py-2">
-              <span className="min-w-0 flex-1 text-sm">{l.quantity} × {nm(p.name, p.nameEn)}</span>
+              <span className="min-w-0 flex-1 text-sm">{l.quantity} × {nm(p.name, p.nameEn, p.nameZh)}</span>
               <span className="text-sm font-semibold">{money(p.priceCents * l.quantity)}</span>
-              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity - 1)} aria-label={t("Togli {name}", { name: nm(p.name, p.nameEn) })}>−</button>
-              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity + 1)} aria-label={t("Aggiungi {name}", { name: nm(p.name, p.nameEn) })}>+</button>
+              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity - 1)} aria-label={t("Togli {name}", { name: nm(p.name, p.nameEn, p.nameZh) })}>−</button>
+              <button className="btn btn-ghost !px-2 !py-0.5 text-sm" onClick={() => cart.setQty(l.productId, l.quantity + 1)} aria-label={t("Aggiungi {name}", { name: nm(p.name, p.nameEn, p.nameZh) })}>+</button>
             </li>); })}
         </ul>
 

@@ -38,7 +38,7 @@ function PhotoViewer({ src, title, onClose }: { src: string; title: string; onCl
 
 function ProductRow({ p, qty, setQty }: { p: Product; qty: number; setQty: (id: number, n: number) => void }) {
   const { t, money, name } = useI18n();
-  const title = name(p.name, p.nameEn);
+  const title = name(p.name, p.nameEn, p.nameZh);
   const desc = name(p.description ?? "", p.descriptionEn);
   const [zoom, setZoom] = useState(false);
   return (
@@ -129,11 +129,11 @@ export default function Menu() {
   const popular = (menu ?? []).flatMap(c => c.products).filter(p => p.popular);
   // Una sola categoria alla volta: il menu è lungo e così si sfoglia senza scorrere all'infinito.
   const tabs = [...(popular.length ? [{ slug: "popolare", title: t("Scelti per te"), products: popular }] : []),
-    ...(menu ?? []).map(c => ({ slug: c.slug, title: name(c.name, c.nameEn), products: c.products }))];
+    ...(menu ?? []).map(c => ({ slug: c.slug, title: name(c.name, c.nameEn, c.nameZh), products: c.products }))];
   const current = tabs.find(x => x.slug === cat) ?? tabs[0];
   const idx = current ? tabs.indexOf(current) : 0;
   const next = tabs[idx + 1];
-  const shown = (menu ?? []).map(c => ({ ...c, products: c.products.filter(p => p.name.toLowerCase().includes(q) || (p.nameEn ?? "").toLowerCase().includes(q)) })).filter(c => c.products.length);
+  const shown = (menu ?? []).map(c => ({ ...c, products: c.products.filter(p => p.name.toLowerCase().includes(q) || (p.nameEn ?? "").toLowerCase().includes(q) || (p.nameZh ?? "").includes(q)) })).filter(c => c.products.length);
   const accepting = config?.settings.acceptingOrders && (config.settings.pickupEnabled || config.settings.deliveryEnabled || config.settings.dineInEnabled);
 
   function pick(slug: string) {
@@ -158,7 +158,7 @@ export default function Menu() {
             <div className="sticky top-0 z-20 -mx-4 mt-3 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
               <input className="input" type="search" placeholder={t("Cerca un piatto…")} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("Cerca nel menu")} />
               {!q && (
-                <nav className="mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
+                <nav className="shrink-0 whitespace-nowrap mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
                   <button type="button" onClick={() => setCats(true)} className="btn btn-ghost !gap-1 !rounded-full !px-3 !py-1.5 text-sm" aria-haspopup="dialog">
                     <MenuIcon className="h-4 w-4" />{t("Categorie")}
                   </button>
@@ -176,7 +176,7 @@ export default function Menu() {
               <>
                 {shown.map(c => (
                   <section key={c.id} className="mt-5">
-                    <h2 className="text-lg font-bold text-brand">{name(c.name, c.nameEn)}</h2>
+                    <h2 className="text-lg font-bold text-brand">{name(c.name, c.nameEn, c.nameZh)}</h2>
                     <ul className="divide-y divide-black/10">{c.products.map(p => <ProductRow key={p.id} p={p} qty={cart.qty(p.id)} setQty={cart.setQty} />)}</ul>
                   </section>
                 ))}

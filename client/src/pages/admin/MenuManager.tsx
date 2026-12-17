@@ -3,25 +3,26 @@ import { api, type Product } from "@/lib/api";
 import { Modal, centsToEuro, euroToCents } from "./ui";
 import { photoToBase64 } from "@/lib/image";
 
-type Cat = { id: number; name: string; nameEn: string | null; slug: string; position: number };
+type Cat = { id: number; name: string; nameEn: string | null; nameZh?: string | null; slug: string; position: number };
 type Prod = Product & { position: number; nameZh?: string | null };
 type Data = { categories: Cat[]; products: Prod[] };
 
 function CategoryEditor({ cat, onClose, onSaved }: { cat: Cat | null; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(cat?.name ?? ""); const [nameEn, setNameEn] = useState(cat?.nameEn ?? "");
+  const [name, setName] = useState(cat?.name ?? ""); const [nameEn, setNameEn] = useState(cat?.nameEn ?? ""); const [nameZh, setNameZh] = useState(cat?.nameZh ?? "");
   const [err, setErr] = useState("");
   return (
     <Modal title={cat ? "Modifica categoria" : "Nuova categoria"} onClose={onClose}>
       <form className="mt-4 space-y-3" onSubmit={async e => {
         e.preventDefault(); setErr("");
         try {
-          const body = { name: name.trim(), nameEn: nameEn.trim() || null };
+          const body = { name: name.trim(), nameEn: nameEn.trim() || null, nameZh: nameZh.trim() || null };
           if (cat) await api(`/api/admin/categories/${cat.id}`, { method: "PATCH", json: body }); else await api("/api/admin/categories", { json: body });
           onSaved();
         } catch (x) { setErr((x as Error).message); }
       }}>
         <div><label className="label" htmlFor="c-name">Nome (italiano)</label><input id="c-name" className="input" value={name} onChange={e => setName(e.target.value)} required autoFocus /></div>
         <div><label className="label" htmlFor="c-en">Nome in inglese</label><input id="c-en" className="input" value={nameEn} onChange={e => setNameEn(e.target.value)} /></div>
+        <div><label className="label" htmlFor="c-zh">Nome in cinese 中文名</label><input id="c-zh" lang="zh" className="input" value={nameZh} onChange={e => setNameZh(e.target.value)} /></div>
         {err && <p role="alert" className="text-sm text-red-700">{err}</p>}
         <button className="btn btn-primary w-full">Salva</button>
       </form>
@@ -57,7 +58,7 @@ function ProductEditor({ prod, categoryId, categories, onClose, onSaved }: { pro
       }}>
         <div><label className="label" htmlFor="p-name">Nome (italiano)</label><input id="p-name" className="input" value={f.name} onChange={e => set("name", e.target.value)} required autoFocus /></div>
         <div><label className="label" htmlFor="p-en">Nome in inglese</label><input id="p-en" className="input" value={f.nameEn} onChange={e => set("nameEn", e.target.value)} /></div>
-        <div><label className="label" htmlFor="p-zh">Nome in cinese 中文名 (solo per il ticket di cucina)</label><input id="p-zh" lang="zh" className="input" value={f.nameZh} onChange={e => set("nameZh", e.target.value)} placeholder="es. 椒盐排骨" /></div>
+        <div><label className="label" htmlFor="p-zh">Nome in cinese 中文名 (sito in cinese e ticket di cucina)</label><input id="p-zh" lang="zh" className="input" value={f.nameZh} onChange={e => set("nameZh", e.target.value)} placeholder="es. 椒盐排骨" /></div>
         <div><label className="label" htmlFor="p-desc">Descrizione (facoltativa)</label><textarea id="p-desc" className="input" rows={2} maxLength={400} value={f.description} onChange={e => set("description", e.target.value)} /></div>
         <div><label className="label" htmlFor="p-desc-en">Descrizione in inglese</label><textarea id="p-desc-en" className="input" rows={2} maxLength={400} value={f.descriptionEn} onChange={e => set("descriptionEn", e.target.value)} /></div>
         <div className="grid grid-cols-2 gap-3">

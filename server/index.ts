@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { createApp } from "./app";
 import { createPgDb } from "./db";
 import { loadPaymentConfig } from "./payments";
-import { applyDefaultPhotos } from "./services";
+import { applyChineseNames, applyDefaultPhotos } from "./services";
 
 const isProd = process.env.NODE_ENV === "production";
 const { db, pool } = createPgDb();
@@ -26,10 +26,13 @@ const server = http.createServer(app);
 
 // Tabella delle foto caricate: si crea da sola, così non dipende da `npm run db:push`. Poi si assegnano le foto iniziali ai piatti.
 try {
-  await pool.query(`alter table products add column if not exists name_zh text`); // nome cinese per il ticket
+  // Colonne dei nomi in cinese: si aggiungono da sole (non serve `npm run db:push`).
+  for (const t of ["products", "categories", "order_items"]) await pool.query(`alter table ${t} add column if not exists name_zh text`);
   await pool.query(`create table if not exists images (id serial primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`);
   const n = await applyDefaultPhotos(db);
   if (n) console.log(`Foto iniziali assegnate a ${n} piatti`);
+  const z = await applyChineseNames(db);
+  if (z) console.log(`Nomi cinesi aggiunti a ${z} voci del menu`);
 } catch (e) { console.error("Foto dei piatti: avvio senza preparazione (", (e as Error).message, ")"); }
 
 if (isProd) {

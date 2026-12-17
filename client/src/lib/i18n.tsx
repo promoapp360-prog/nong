@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatEUR } from "@shared/money";
 import { ApiError } from "./api";
+import { ZH, ZH_ERR } from "./i18n-zh";
 
-export type Lang = "it" | "en";
+export type Lang = "it" | "en" | "zh";
 const KEY = "nong-lang";
 
 /**
@@ -161,7 +162,7 @@ type Ctx = {
   t: (key: string, params?: Record<string, string | number>) => string;
   money: (cents: number) => string;
   /** Nome del piatto/categoria nella lingua scelta (se manca la traduzione, italiano). */
-  name: (it: string, en?: string | null) => string;
+  name: (it: string, en?: string | null, zh?: string | null) => string;
   error: (e: unknown) => string;
   day: (date: string, today: string) => string;
   time: (iso: string) => string;
@@ -169,29 +170,32 @@ type Ctx = {
 };
 const I18n = createContext<Ctx | null>(null);
 
-const readLang = (): Lang => { try { return localStorage.getItem(KEY) === "en" ? "en" : "it"; } catch { return "it"; } };
+const readLang = (): Lang => { try { const l = localStorage.getItem(KEY); return l === "en" || l === "zh" ? l : "it"; } catch { return "it"; } };
 const fill = (s: string, p?: Record<string, string | number>) => p ? s.replace(/\{(\w+)\}/g, (_, k) => String(p[k] ?? `{${k}}`)) : s;
 
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(readLang);
-  useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => { document.documentElement.lang = lang === "zh" ? "zh-CN" : lang; }, [lang]);
   const value = useMemo<Ctx>(() => {
-    const locale = lang === "en" ? "en-GB" : "it-IT";
-    const money = (c: number) => formatEUR(c, lang === "en" ? "en-IE" : "it-IT");
+    const locale = lang === "en" ? "en-GB" : lang === "zh" ? "zh-CN" : "it-IT";
+    const money = (c: number) => formatEUR(c, lang === "en" ? "en-IE" : lang === "zh" ? "zh-CN" : "it-IT");
+    const dict = lang === "en" ? EN : lang === "zh" ? ZH : null;
+    const errs = lang === "en" ? EN_ERR : lang === "zh" ? ZH_ERR : null;
     return {
       lang,
       setLang: l => { setLangState(l); try { localStorage.setItem(KEY, l); } catch { /* ignora */ } },
-      t: (key, params) => fill(lang === "en" ? EN[key] ?? key : key, params),
+      t: (key, params) => fill(dict?.[key] ?? key, params),
       money,
-      name: (it, en) => lang === "en" && en ? en : it,
+      name: (it, en, zh) => (lang === "en" && en) || (lang === "zh" && zh) || it,
       error: e => {
-        if (e instanceof ApiError && lang === "en" && e.code && EN_ERR[e.code]) return EN_ERR[e.code](e.params ?? {}, money);
+        if (e instanceof ApiError && errs && e.code && errs[e.code]) return errs[e.code](e.params ?? {}, money);
         return e instanceof Error ? e.message : String(e);
       },
       day: (date, today) => {
-        if (date === today) return lang === "en" ? "Today" : "Oggi";
+        const word = (it: string) => dict?.[it] ?? it;
+        if (date === today) return word("Oggi");
         const d = new Date(date + "T12:00:00Z"); const tm = new Date(today + "T12:00:00Z"); tm.setUTCDate(tm.getUTCDate() + 1);
-        if (d.toISOString().slice(0, 10) === tm.toISOString().slice(0, 10)) return lang === "en" ? "Tomorrow" : "Domani";
+        if (d.toISOString().slice(0, 10) === tm.toISOString().slice(0, 10)) return word("Domani");
         return new Intl.DateTimeFormat(locale, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(d);
       },
       time: iso => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" }).format(new Date(iso)),

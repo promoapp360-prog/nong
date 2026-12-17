@@ -63,7 +63,7 @@ export default function OrderStatus() {
             {order.channel === "DINE_IN" && order.status === "READY" && <p role="status" className="mt-3 rounded-xl bg-gold/25 p-3 font-medium">{t("Il tuo ordine è pronto: lo portiamo al tavolo.")}</p>}
 
             <div className="card mt-4 space-y-2 p-4 text-sm">
-              <ul>{order.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.quantity} × {name(i.name, i.nameEn)}</span><span>{money(i.unitCents * i.quantity)}</span></li>)}</ul>
+              <ul>{order.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.quantity} × {name(i.name, i.nameEn, i.nameZh)}</span><span>{money(i.unitCents * i.quantity)}</span></li>)}</ul>
               {order.deliveryFeeCents > 0 && <p className="flex justify-between"><span>{t("Consegna")}</span><span>{money(order.deliveryFeeCents)}</span></p>}
               <p className="flex justify-between border-t border-black/10 pt-2 text-lg font-bold"><span>{t("Totale")}</span><span>{money(order.totalCents)}</span></p>
               <p className="text-black/60">{t("Pagamento: {status}", { status: t(PAY[order.paymentStatus as keyof typeof PAY] ?? order.paymentStatus) })}{order.paymentProvider === "SIMULATED" ? t(" (simulato)") : ""}</p>

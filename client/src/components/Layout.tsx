@@ -19,9 +19,9 @@ function LangSwitch({ dark }: { dark?: boolean }) {
   const { lang, setLang, t } = useI18n();
   return (
     <div className={`flex overflow-hidden rounded-lg border text-xs font-semibold ${dark ? "border-black/25" : "border-white/40"}`} role="group" aria-label={t("Lingua")}>
-      {(["it", "en"] as const).map(l => (
-        <button key={l} type="button" lang={l} aria-pressed={lang === l} onClick={() => setLang(l)}
-          className={`px-3 py-1.5 ${lang === l ? (dark ? "bg-brand text-white" : "bg-white text-brand") : (dark ? "text-ink hover:bg-black/5" : "bg-transparent text-white hover:bg-white/15")}`}>{l.toUpperCase()}</button>
+      {(["it", "en", "zh"] as const).map(l => (
+        <button key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-pressed={lang === l} onClick={() => setLang(l)}
+          className={`px-3 py-1.5 ${lang === l ? (dark ? "bg-brand text-white" : "bg-white text-brand") : (dark ? "text-ink hover:bg-black/5" : "bg-transparent text-white hover:bg-white/15")}`}>{l === "zh" ? "中文" : l.toUpperCase()}</button>
       ))}
     </div>
   );

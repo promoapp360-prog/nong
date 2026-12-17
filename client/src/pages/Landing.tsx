@@ -125,9 +125,9 @@ export default function Landing() {
             <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {popular.map(p => (
                 <li key={p.id} className="card overflow-hidden">
-                  {p.imageUrl && <img src={p.imageUrl} alt={name(p.name, p.nameEn)} loading="lazy" decoding="async" width={600} height={450} className="aspect-[4/3] w-full object-cover" />}
+                  {p.imageUrl && <img src={p.imageUrl} alt={name(p.name, p.nameEn, p.nameZh)} loading="lazy" decoding="async" width={600} height={450} className="aspect-[4/3] w-full object-cover" />}
                   <div className="flex items-center justify-between gap-3 p-4">
-                    <span className="font-medium leading-snug">{name(p.name, p.nameEn)}</span>
+                    <span className="font-medium leading-snug">{name(p.name, p.nameEn, p.nameZh)}</span>
                     <span className="shrink-0 rounded-full bg-gold/25 px-3 py-1 text-sm font-bold text-gold-dark">{money(p.priceCents)}</span>
                   </div>
                 </li>

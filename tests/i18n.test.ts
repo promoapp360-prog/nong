@@ -55,3 +55,19 @@ describe("sito in inglese", () => {
     expect(EN_ERR.min_order({ min: 1500 }, c => `€${c / 100}`)).toContain("€15");
   });
 });
+
+describe("sito in cinese", async () => {
+  const { ZH, ZH_ERR } = await import("../client/src/lib/i18n-zh");
+  const { ITEM_ZH, CATEGORY_ZH } = await import("../shared/menu-zh");
+  const { MENU } = await import("../shared/menu-data");
+  it("ogni testo tradotto in inglese esiste anche in cinese, con gli stessi segnaposto", () => {
+    const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort().join(",");
+    for (const k of Object.keys(EN)) { expect(ZH[k], k).toBeTruthy(); expect(ph(ZH[k]), k).toBe(ph(k)); }
+  });
+  it("ogni errore per il cliente ha il testo cinese", () => {
+    for (const c of Object.keys(EN_ERR)) expect(ZH_ERR[c], c).toBeTruthy();
+  });
+  it("ogni categoria e ogni piatto del menu iniziale ha il nome cinese", () => {
+    for (const c of MENU) { expect(CATEGORY_ZH[c.name], c.name).toBeTruthy(); for (const [n] of c.items) expect(ITEM_ZH[n], n).toBeTruthy(); }
+  });
+});

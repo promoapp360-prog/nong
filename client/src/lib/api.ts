@@ -17,10 +17,10 @@ export async function api<T = any>(path: string, init: { method?: string; json?:
 }
 
 export type Product = {
-  id: number; categoryId: number; name: string; nameEn: string | null; description: string | null; descriptionEn: string | null; priceCents: number;
+  id: number; categoryId: number; name: string; nameEn: string | null; nameZh?: string | null; description: string | null; descriptionEn: string | null; priceCents: number;
   imageUrl: string | null; allergens: string[]; popular: boolean; available: boolean;
 };
-export type MenuCategory = { id: number; name: string; nameEn: string | null; slug: string; products: Product[] };
+export type MenuCategory = { id: number; name: string; nameEn: string | null; nameZh?: string | null; slug: string; products: Product[] };
 export type AppConfig = { paymentMode: "simulated" | "stripe"; settings: Settings; dates: string[] };
 export type Slot = { time: string; iso: string; available: boolean; reason?: "full" | "past" };
 
@@ -29,7 +29,7 @@ export type PublicOrder = {
   paymentProvider: "SIMULATED" | "STRIPE"; paymentUrl: string | null; customerName: string;
   address: string | null; city: string | null; scheduledFor: string; subtotalCents: number;
   deliveryFeeCents: number; totalCents: number; notes: string | null;
-  items: { name: string; nameEn: string | null; unitCents: number; quantity: number }[];
+  items: { name: string; nameEn: string | null; nameZh?: string | null; unitCents: number; quantity: number }[];
 };
 
 // Formati data/ora in italiano (usati dall'area di gestione; i clienti usano quelli di i18n).

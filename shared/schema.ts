@@ -7,6 +7,7 @@ export const categories = pgTable("categories", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   nameEn: text("name_en"),
+  nameZh: text("name_zh"),
   slug: text("slug").notNull().unique(),
   position: integer("position").notNull().default(0),
 });
@@ -63,6 +64,7 @@ export const orderItems = pgTable("order_items", {
   orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
   productId: integer("product_id"),
   nameEn: text("name_en"),
+  nameZh: text("name_zh"),
   name: text("name").notNull(),          // copia del nome al momento dell'ordine
   unitCents: integer("unit_cents").notNull(), // copia del prezzo al momento dell'ordine
   quantity: integer("quantity").notNull(),

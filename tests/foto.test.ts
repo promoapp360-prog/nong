@@ -106,6 +106,6 @@ describe("ticket di cucina", () => {
     const list = await ctx.call("/api/admin/orders?scope=open");
     const mine = list.body.find((x: any) => x.id === o.body.id);
     expect(mine.items[0]).toMatchObject({ quantity: 2, nameZh: "椒盐排骨" });
-    expect(mine.items[1].nameZh).toBeNull();
+    expect(mine.items[1].nameZh).toBe("蒸素饺（4个）"); // nome cinese del menu iniziale
   });
 });

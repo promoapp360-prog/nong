@@ -6,6 +6,7 @@ import { isValidSlot, slotsForDate, type Channel } from "@shared/slots";
 import { addDays, romeToDate } from "@shared/time";
 import { MENU, slugify } from "@shared/menu-data";
 import { CATEGORY_EN, ITEM_EN } from "@shared/menu-en";
+import { CATEGORY_ZH, ITEM_ZH } from "@shared/menu-zh";
 import type { OrderInput } from "@shared/order";
 import type { Db } from "./db";
 
@@ -62,9 +63,9 @@ export async function seedMenu(db: Db) {
   const existing = await db.select({ id: categories.id }).from(categories).limit(1);
   if (existing.length) return false;
   for (const [ci, cat] of MENU.entries()) {
-    const [row] = await db.insert(categories).values({ name: cat.name, nameEn: CATEGORY_EN[cat.name] ?? null, slug: slugify(cat.name), position: ci }).returning();
+    const [row] = await db.insert(categories).values({ name: cat.name, nameEn: CATEGORY_EN[cat.name] ?? null, nameZh: CATEGORY_ZH[cat.name] ?? null, slug: slugify(cat.name), position: ci }).returning();
     await db.insert(products).values(cat.items.map(([name, euro, star], i) => ({
-      categoryId: row.id, name, nameEn: ITEM_EN[name] ?? null, priceCents: Math.round(euro * 100), popular: !!star, position: i,
+      categoryId: row.id, name, nameEn: ITEM_EN[name] ?? null, nameZh: ITEM_ZH[name] ?? null, priceCents: Math.round(euro * 100), popular: !!star, position: i,
     })));
   }
   return true;
@@ -136,7 +137,7 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
       paymentProvider: provider, createdAt: now, updatedAt: now,
     }).returning();
     await tx.insert(orderItems).values(lines.map(l => ({
-      orderId: order.id, productId: l.p.id, name: l.p.name, nameEn: l.p.nameEn, unitCents: l.p.priceCents, quantity: l.quantity,
+      orderId: order.id, productId: l.p.id, name: l.p.name, nameEn: l.p.nameEn, nameZh: l.p.nameZh, unitCents: l.p.priceCents, quantity: l.quantity,
     })));
     return { order, created: true };
   });
@@ -240,4 +241,18 @@ export function sniffImage(b: Uint8Array): "image/jpeg" | "image/png" | "image/w
   if (b.length > 12 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
   if (b.length > 12 && String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP") return "image/webp";
   return null;
+}
+
+const ZH_MARKER = "marker:chineseNamesV1";
+/** Una sola volta: aggiunge i nomi cinesi a categorie e piatti che non li hanno (non tocca quelli scritti da Gestione). */
+export async function applyChineseNames(db: Db) {
+  const [done] = await db.select().from(settingsTable).where(eq(settingsTable.key, ZH_MARKER));
+  if (done) return 0;
+  const any = await db.select({ id: products.id }).from(products).limit(1);
+  if (!any.length) return 0;
+  let n = 0;
+  for (const [name, zh] of Object.entries(CATEGORY_ZH)) n += (await db.update(categories).set({ nameZh: zh }).where(and(eq(categories.name, name), isNull(categories.nameZh))).returning({ id: categories.id })).length;
+  for (const [name, zh] of Object.entries(ITEM_ZH)) n += (await db.update(products).set({ nameZh: zh }).where(and(eq(products.name, name), isNull(products.nameZh))).returning({ id: products.id })).length;
+  await db.insert(settingsTable).values({ key: ZH_MARKER, value: { at: new Date().toISOString(), n } }).onConflictDoNothing();
+  return n;
 }
