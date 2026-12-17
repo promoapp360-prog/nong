@@ -7,6 +7,7 @@ import { addDays, romeToDate } from "@shared/time";
 import { MENU, slugify } from "@shared/menu-data";
 import { CATEGORY_EN, ITEM_EN } from "@shared/menu-en";
 import { CATEGORY_ZH, ITEM_ZH } from "@shared/menu-zh";
+import { MENU_PHOTOS } from "@shared/menu-photos";
 import type { OrderInput } from "@shared/order";
 import type { Db } from "./db";
 
@@ -203,21 +204,29 @@ export const DEFAULT_PHOTOS: Record<string, string> = {
   "Cetrioli con salsa": "/photos/cetrioli-con-salsa.jpg",
   "Uova centenarie con doufu": "/photos/uova-centenarie-con-doufu.jpg",
 };
-const PHOTOS_MARKER = "marker:defaultPhotosV1";
+// Lotti di foto iniziali: ognuno si applica una sola volta (segnato in settings), solo ai piatti senza foto.
+const PHOTO_BATCHES: { marker: string; photos: Record<string, string> }[] = [
+  { marker: "marker:defaultPhotosV1", photos: DEFAULT_PHOTOS },
+  { marker: "marker:defaultPhotosV2", photos: MENU_PHOTOS },
+];
 
-/** Assegna le foto iniziali ai piatti che non ne hanno. Se Gestione le toglie, non vengono rimesse. */
+/** Assegna le foto iniziali ai piatti che non ne hanno. Se Gestione le toglie o le cambia, non vengono rimesse. */
 export async function applyDefaultPhotos(db: Db) {
-  const [done] = await db.select().from(settingsTable).where(eq(settingsTable.key, PHOTOS_MARKER));
-  if (done) return 0;
   const any = await db.select({ id: products.id }).from(products).limit(1);
   if (!any.length) return 0; // menu ancora vuoto: si riproverà al prossimo avvio
-  let n = 0;
-  for (const [name, url] of Object.entries(DEFAULT_PHOTOS)) {
-    const rows = await db.update(products).set({ imageUrl: url }).where(and(eq(products.name, name), isNull(products.imageUrl))).returning({ id: products.id });
-    n += rows.length;
+  let total = 0;
+  for (const { marker, photos } of PHOTO_BATCHES) {
+    const [done] = await db.select().from(settingsTable).where(eq(settingsTable.key, marker));
+    if (done) continue;
+    let n = 0;
+    for (const [name, url] of Object.entries(photos)) {
+      const rows = await db.update(products).set({ imageUrl: url }).where(and(eq(products.name, name), isNull(products.imageUrl))).returning({ id: products.id });
+      n += rows.length;
+    }
+    await db.insert(settingsTable).values({ key: marker, value: { at: new Date().toISOString(), n } }).onConflictDoNothing();
+    total += n;
   }
-  await db.insert(settingsTable).values({ key: PHOTOS_MARKER, value: { at: new Date().toISOString(), n } }).onConflictDoNothing();
-  return n;
+  return total;
 }
 
 const UPLOAD_URL = /^\/api\/images\/(\d+)$/;

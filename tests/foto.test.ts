@@ -6,6 +6,8 @@ import { createApp } from "../server/app";
 import { DEFAULT_PHOTOS, applyDefaultPhotos, seedMenu, setAdminPassword } from "../server/services";
 import { makeTestDb } from "./helpers";
 import { images, products } from "@shared/schema";
+import { MENU_PHOTOS } from "@shared/menu-photos";
+import { ITEM_ZH } from "@shared/menu-zh";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -42,9 +44,9 @@ afterAll(() => { ctx.server.close(); });
 
 describe("foto dei piatti", () => {
   it("le foto iniziali esistono nel repo e sono assegnate una volta sola", async () => {
-    for (const f of Object.values(DEFAULT_PHOTOS)) expect(existsSync(path.resolve(import.meta.dirname, "../client/public", "." + f)), f).toBe(true);
+    for (const f of [...Object.values(DEFAULT_PHOTOS), ...Object.values(MENU_PHOTOS)]) expect(existsSync(path.resolve(import.meta.dirname, "../client/public", "." + f)), f).toBe(true);
     const db = await makeTestDb(); await seedMenu(db);
-    expect(await applyDefaultPhotos(db)).toBe(5);
+    expect(await applyDefaultPhotos(db)).toBe(5 + Object.keys(MENU_PHOTOS).length);
     const [granchio] = await db.select().from(products).where(eq(products.name, "Granchio in pentola (piccante)"));
     expect(granchio.imageUrl).toBe("/photos/granchio-in-pentola.jpg");
     await db.update(products).set({ imageUrl: null }).where(eq(products.id, granchio.id)); // Gestione la toglie
@@ -55,7 +57,7 @@ describe("foto dei piatti", () => {
     const db = await makeTestDb();
     expect(await applyDefaultPhotos(db)).toBe(0);
     await seedMenu(db);
-    expect(await applyDefaultPhotos(db)).toBe(5);
+    expect(await applyDefaultPhotos(db)).toBe(5 + Object.keys(MENU_PHOTOS).length);
   });
   it("serve solo a Gestione: senza accesso il caricamento è rifiutato", async () => {
     const saved = cookie; cookie = "";
@@ -109,3 +111,18 @@ describe("ticket di cucina", () => {
     expect(mine.items[1].nameZh).toBe("蒸素饺（4个）"); // nome cinese del menu iniziale
   });
 });
+
+describe("foto prese dal menu attuale", () => {
+  it("ogni foto è collegata a un piatto che esiste nel menu", () => {
+    for (const n of Object.keys(MENU_PHOTOS)) expect(ITEM_ZH[n], n).toBeTruthy();
+  });
+  it("chi ha già il menu con le prime 5 foto riceve le nuove senza perdere quelle esistenti", async () => {
+    const db = await makeTestDb(); await seedMenu(db);
+    await applyDefaultPhotos(db);
+    const [granchio] = await db.select().from(products).where(eq(products.name, "Granchio in pentola (piccante)"));
+    expect(granchio.imageUrl).toBe("/photos/granchio-in-pentola.jpg"); // la foto originale del locale resta
+    const [edamame] = await db.select().from(products).where(eq(products.name, "Edamame"));
+    expect(edamame.imageUrl).toBe(MENU_PHOTOS["Edamame"]);
+  });
+});
+
