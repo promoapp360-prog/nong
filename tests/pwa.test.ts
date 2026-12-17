@@ -30,6 +30,13 @@ describe("app installabile (PWA)", () => {
     expect(sw).toContain('startsWith("/api/")');
     expect(sw).toMatch(/req\.method !== "GET"/);
   });
+  it("ogni build ha una versione nuova e l'aggiornamento parte solo con «Aggiorna»", () => {
+    const sw = readFileSync(pub("sw.js"), "utf8");
+    expect(sw).toContain("__BUILD__");
+    expect(sw).toContain('"SKIP_WAITING"');
+    expect(sw).not.toMatch(/install[\s\S]*?skipWaiting\(\)\)\)/);
+    expect(JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).scripts.build).toContain("stamp-sw");
+  });
   it("il footer ha il link all'area riservata e la home ha la sezione Chi siamo", () => {
     expect(readFileSync(path.join(root, "client/src/components/Layout.tsx"), "utf8")).toContain('href="/admin"');
     expect(readFileSync(path.join(root, "client/src/pages/Landing.tsx"), "utf8")).toContain('id="chi-siamo"');

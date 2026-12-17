@@ -108,3 +108,9 @@ Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal p
 - Ogni ticket si stampa una sola volta su quel tablet; per ristamparlo c'è il pulsante **🖨 Stampa 打印** sull'ordine.
 - Lo schermo resta acceso finché la ricezione è attiva (se il dispositivo lo permette). Usa **un solo** dispositivo in ricezione, altrimenti stampano entrambi.
 - Il nuovo campo `name_zh` si aggiunge da solo all'avvio: non serve `npm run db:push`.
+
+## Aggiornamenti dell'app installata
+
+- A ogni `npm run build` il service worker riceve una versione nuova (`scripts/stamp-sw.mjs`).
+- Chi ha l'app installata, alla riapertura (o entro un'ora), vede in basso **«È disponibile una nuova versione · Aggiorna»**: un tocco e l'app si ricarica con la versione nuova.
+- Nota sull'icona: Android la aggiorna da solo nel giro di qualche giorno; su iPhone l'icona già sulla schermata Home resta quella vecchia finché non si rimuove e si aggiunge di nuovo l'app.

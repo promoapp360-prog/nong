@@ -1,10 +1,16 @@
 // Service worker minimale: rende l'app installabile e mostra una pagina anche senza rete.
 // Non mette MAI in cache le chiamate /api (ordini, pagamenti, area gestione).
-const VERSION = "nong-v4";
+// La versione viene scritta in automatico a ogni build (scripts/stamp-sw.mjs): così il telefono vede che c'è un aggiornamento.
+const VERSION = "nong-__BUILD__";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // La nuova versione resta in attesa finché l'utente non tocca «Aggiorna».
+  event.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));
+});
+
+self.addEventListener("message", event => {
+  if (event.data === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", event => {
