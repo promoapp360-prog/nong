@@ -15,13 +15,24 @@ export function TestBanner({ mode }: { mode?: string }) {
   );
 }
 
-function LangSwitch({ dark }: { dark?: boolean }) {
+/** Bandierine disegnate (le emoji delle bandiere non si vedono su Windows). */
+const FLAG: Record<"it" | "en" | "zh", JSX.Element> = {
+  it: <svg viewBox="0 0 3 2" aria-hidden><rect width="1" height="2" fill="#009246" /><rect x="1" width="1" height="2" fill="#fff" /><rect x="2" width="1" height="2" fill="#CE2B37" /></svg>,
+  en: <svg viewBox="0 0 60 30" aria-hidden><clipPath id="uk-t"><path d="M30,15h30v15zv15h-30zh-30v-15zv-15h30z" /></clipPath><path d="M0,0v30h60v-30z" fill="#012169" /><path d="M0,0 60,30M60,0 0,30" stroke="#fff" strokeWidth="6" /><path d="M0,0 60,30M60,0 0,30" clipPath="url(#uk-t)" stroke="#C8102E" strokeWidth="4" /><path d="M30,0v30M0,15h60" stroke="#fff" strokeWidth="10" /><path d="M30,0v30M0,15h60" stroke="#C8102E" strokeWidth="6" /></svg>,
+  zh: <svg viewBox="0 0 30 20" aria-hidden><rect width="30" height="20" fill="#DE2910" /><g fill="#FFDE00"><path d="M5,2.2 5.88,4.79 8.6,4.8 6.42,6.42 7.24,9 5,7.44 2.76,9 3.58,6.42 1.4,4.8 4.12,4.79z" /><circle cx="10" cy="2" r=".8" /><circle cx="12" cy="4" r=".8" /><circle cx="12" cy="7" r=".8" /><circle cx="10" cy="9" r=".8" /></g></svg>,
+};
+const LANG_NAME = { it: "Italiano", en: "English", zh: "中文" } as const;
+
+/** Scelta della lingua in alto, sempre visibile: tre bandierine. */
+function LangSwitch() {
   const { lang, setLang, t } = useI18n();
   return (
-    <div className={`flex overflow-hidden rounded-lg border text-xs font-semibold ${dark ? "border-black/25" : "border-white/40"}`} role="group" aria-label={t("Lingua")}>
+    <div className="flex items-center gap-1" role="group" aria-label={t("Lingua")}>
       {(["it", "en", "zh"] as const).map(l => (
-        <button key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-pressed={lang === l} onClick={() => setLang(l)}
-          className={`px-3 py-1.5 ${lang === l ? (dark ? "bg-brand text-white" : "bg-white text-brand") : (dark ? "text-ink hover:bg-black/5" : "bg-transparent text-white hover:bg-white/15")}`}>{l === "zh" ? "中文" : l.toUpperCase()}</button>
+        <button key={l} type="button" lang={l === "zh" ? "zh-CN" : l} aria-pressed={lang === l} aria-label={LANG_NAME[l]} title={LANG_NAME[l]} onClick={() => setLang(l)}
+          className={`flex h-9 w-9 items-center justify-center rounded-md transition ${lang === l ? "bg-white/25 ring-2 ring-gold" : "opacity-70 hover:opacity-100"}`}>
+          <span className="block h-[15px] w-[22px] overflow-hidden rounded-[2px] shadow-sm [&>svg]:h-full [&>svg]:w-full">{FLAG[l]}</span>
+        </button>
       ))}
     </div>
   );
@@ -68,10 +79,6 @@ function SiteMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
           <a href="/#orari" className={row} onClick={onClose}><PinIcon className="h-6 w-6 text-brand" />{t("Dove siamo e orari")}</a>
           {tel && <a href={`tel:${tel}`} className={row}><PhoneIcon className="h-6 w-6 text-brand" />{t("Chiamaci")}</a>}
         </nav>
-        <div className="mt-auto flex items-center justify-between pt-6">
-          <span className="text-sm font-semibold text-black/60">{t("Lingua")}</span>
-          <LangSwitch dark />
-        </div>
       </div>
     </div>
   );
@@ -86,11 +93,11 @@ export function Brand({ sticky }: { small?: boolean; sticky?: boolean }) {
       <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2.5">
         <Link href="/" className="flex min-w-0 items-baseline gap-2" aria-label="Nong Jia Le · Home">
           <span className="font-display truncate text-xl font-bold tracking-wide">Nong Jia Le</span>
-          <span lang="zh" className="text-sm text-gold" aria-hidden>农家乐</span>
+          <span lang="zh" className="hidden text-sm text-gold min-[400px]:inline" aria-hidden>农家乐</span>
         </Link>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
           <Link href="/menu" className="hidden rounded-lg bg-gold px-4 py-1.5 text-sm font-bold text-ink hover:brightness-95 sm:inline-block">{t("Ordina")}</Link>
-          <div className="hidden sm:block"><LangSwitch /></div>
+          <LangSwitch />
           <button type="button" onClick={() => setOpen(true)} aria-label={t("Apri il menu del sito")} aria-haspopup="dialog" aria-expanded={open}
             className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/40 hover:bg-white/15"><MenuIcon className="h-7 w-7" /></button>
         </div>
