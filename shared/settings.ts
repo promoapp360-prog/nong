@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const WEEKDAYS = ["Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato"] as const;
+export const DEFAULT_TABLES = ["1","2","3","4","5","6","7","8","9","10","11","12","14","15","16","17","18","19","20","21","22","23","24","25","26","28","29","30"] as const;
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const range = z.object({ from: time, to: time });
 
@@ -10,7 +11,12 @@ export const settingsSchema = z.object({
   pickupEnabled: z.boolean(),
   deliveryEnabled: z.boolean(),
   dineInEnabled: z.boolean().default(true),   // ordini al tavolo (QR)
-  tableCount: z.number().int().min(1).max(200).default(20),
+  tableCount: z.number().int().min(1).max(200).default(20), // non più usato: vedi tableNumbers
+  // Numeri dei tavoli come sono in sala (il locale salta il 13 e il 27).
+  tableNumbers: z.array(z.string().regex(/^\d{1,3}$/)).min(1).max(200).default(() => [...DEFAULT_TABLES]),
+  coverCents: z.number().int().min(0).max(2000).default(200), // coperto a persona, solo al tavolo
+  // Da che ora si può ritirare l'asporto (fino alla chiusura della giornata). Vuoto = negli orari di apertura.
+  pickupFrom: z.union([time, z.literal("")]).default("17:30"),
   deliveryFeeCents: z.number().int().min(0).max(5000),
   minDeliveryCents: z.number().int().min(0).max(100000),
   minPickupCents: z.number().int().min(0).max(100000),
@@ -43,6 +49,9 @@ export const DEFAULT_SETTINGS: Settings = {
   deliveryEnabled: true,
   dineInEnabled: true,
   tableCount: 20,
+  tableNumbers: [...DEFAULT_TABLES],
+  coverCents: 200,
+  pickupFrom: "17:30",
   deliveryFeeCents: 300,
   minDeliveryCents: 1500,
   minPickupCents: 0,

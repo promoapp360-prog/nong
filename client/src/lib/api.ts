@@ -26,9 +26,10 @@ export type Slot = { time: string; iso: string; available: boolean; reason?: "fu
 
 export type PublicOrder = {
   id: string; number: number; channel: "PICKUP" | "DELIVERY" | "DINE_IN"; tableNumber: string | null; status: string; paymentStatus: string;
-  paymentProvider: "SIMULATED" | "STRIPE"; paymentUrl: string | null; customerName: string;
+  paymentProvider: "SIMULATED" | "STRIPE" | "COUNTER"; paymentUrl: string | null; customerName: string;
   address: string | null; city: string | null; scheduledFor: string; subtotalCents: number;
   deliveryFeeCents: number; totalCents: number; notes: string | null;
+  coverCount: number; coverCents: number; personNo: number | null;
   items: { name: string; nameEn: string | null; nameZh?: string | null; unitCents: number; quantity: number }[];
 };
 

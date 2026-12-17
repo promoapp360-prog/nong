@@ -3,7 +3,7 @@ import session from "express-session";
 import bcrypt from "bcryptjs";
 import { and, asc, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { adminUsers, categories, images, orderItems, orders, products } from "@shared/schema";
+import { adminUsers, categories, images, orderItems, orders, products, tableSessions } from "@shared/schema";
 import { orderInputSchema } from "@shared/order";
 import { slugify } from "@shared/menu-data";
 import { settingsSchema } from "@shared/settings";
@@ -13,6 +13,7 @@ import { handleStripeEvent, startPayment, verifyStripeSignature, type PaymentCon
 import {
   ADMIN_ID, HttpError, changeStatus, createOrder, expireStale, getSettings, loadMenu, orderWithItems,
   markPaid, saveSettings, slotsFor, dropImageIfUnused, sniffImage, sweepUnusedImages,
+  openTableSession, coverDue, closeTableSession, listOpenTables,
 } from "./services";
 
 export type AppOptions = {
@@ -51,6 +52,7 @@ const publicOrder = (data: NonNullable<Awaited<ReturnType<typeof orderWithItems>
   customerName: data.order.customerName, tableNumber: data.order.tableNumber, address: data.order.address, city: data.order.city,
   scheduledFor: data.order.scheduledFor, subtotalCents: data.order.subtotalCents,
   deliveryFeeCents: data.order.deliveryFeeCents, totalCents: data.order.totalCents, notes: data.order.notes,
+  coverCount: data.order.coverCount, coverCents: data.order.coverCents, personNo: data.order.personNo,
   items: data.items.map(i => ({ name: i.name, nameEn: i.nameEn, nameZh: i.nameZh, unitCents: i.unitCents, quantity: i.quantity })),
 });
 
@@ -123,6 +125,8 @@ export function createApp(opts: AppOptions) {
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message || "Dati non validi", "invalid_data");
     const provider = payments.mode === "stripe" ? "STRIPE" : "SIMULATED";
     const { order, created } = await createOrder(db, parsed.data, provider, now());
+    // Alla cassa: nessun pagamento online, si va diretti allo stato dell'ordine.
+    if (order.paymentProvider === "COUNTER") return res.status(created ? 201 : 200).json({ id: order.id, token: order.publicToken, redirectUrl: `/ordine/${order.id}?t=${order.publicToken}` });
     if (!created) return res.json({ id: order.id, token: order.publicToken, redirectUrl: order.paymentUrl ?? `/pagamento/${order.id}?t=${order.publicToken}` });
     const data = (await orderWithItems(db, order.id))!;
     try {
@@ -133,6 +137,17 @@ export function createApp(opts: AppOptions) {
       await db.update(orders).set({ status: "CANCELLED", paymentStatus: "FAILED", updatedAt: now() }).where(eq(orders.id, order.id));
       throw e;
     }
+  }));
+
+  // Stato del tavolo per chi scansiona il QR: aperto o no, quante persone, come ordinano e quanti coperti pagherebbe.
+  app.get("/api/tables/:n", wrap(async (req, res) => {
+    const s = await getSettings(db);
+    const n = String(Number(req.params.n));
+    if (!s.tableNumbers.includes(n)) throw new HttpError(404, "Tavolo non trovato", "table_invalid", { list: s.tableNumbers.join(", ") });
+    const person = /^[A-Za-z0-9-]{8,64}$/.test(String(req.query.person ?? "")) ? String(req.query.person) : null;
+    const session = await openTableSession(db, n, now());
+    const due = session ? await coverDue(db, session, person, now()) : null;
+    res.json({ table: n, coverCents: s.coverCents, session: session ? { guests: session.guests, mode: session.mode, coverCount: due!.count } : null });
   }));
 
   app.get("/api/orders/:id", wrap(async (req, res) => { res.json(publicOrder(await authorizedOrder(db, req))); }));
@@ -191,7 +206,26 @@ export function createApp(opts: AppOptions) {
     const items = rows.length ? await db.select({ orderId: orderItems.orderId, name: orderItems.name, unitCents: orderItems.unitCents, quantity: orderItems.quantity, nameZh: sql<string | null>`coalesce(${orderItems.nameZh}, ${products.nameZh})` })
       .from(orderItems).leftJoin(products, eq(products.id, orderItems.productId))
       .where(inArray(orderItems.orderId, rows.map(r => r.id))).orderBy(asc(orderItems.id)) : [];
-    res.json(rows.map(o => ({ ...o, publicToken: undefined, items: items.filter(i => i.orderId === o.id) })));
+    const sids = [...new Set(rows.map(o => o.tableSessionId).filter((x): x is number => !!x))];
+    const sess = sids.length ? await db.select().from(tableSessions).where(inArray(tableSessions.id, sids)) : [];
+    res.json(rows.map(o => {
+      const t = sess.find(x => x.id === o.tableSessionId);
+      return { ...o, publicToken: undefined, personKey: undefined, tableGuests: t?.guests ?? null, tableMode: t?.mode ?? null, items: items.filter(i => i.orderId === o.id) };
+    }));
+  }));
+  // Ordine al tavolo pagato alla cassa: si segna incassato.
+  admin.post("/orders/:id/paid", wrap(async (req, res) => {
+    const [o] = await db.select().from(orders).where(eq(orders.id, String(req.params.id)));
+    if (!o) throw new HttpError(404, "Ordine non trovato");
+    if (o.paymentProvider !== "COUNTER") throw new HttpError(409, "Solo gli ordini da pagare alla cassa si segnano a mano.");
+    const r = await markPaid(db, o.id, `CASSA-${o.number}`, now());
+    res.json({ ok: true, already: !r });
+  }));
+  admin.get("/tables", wrap(async (_req, res) => { res.json(await listOpenTables(db, now())); }));
+  admin.post("/tables/:id/close", wrap(async (req, res) => {
+    const r = await closeTableSession(db, Number(req.params.id), now());
+    if (!r) throw new HttpError(404, "Tavolo non trovato");
+    res.json({ ok: true });
   }));
   admin.post("/orders/:id/status", wrap(async (req, res) => {
     const b = z.object({ status: z.enum(["PREPARING", "READY", "COMPLETED", "CANCELLED"]) }).safeParse(req.body);

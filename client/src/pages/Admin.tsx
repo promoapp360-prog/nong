@@ -11,7 +11,8 @@ import { markPrinted, printTicket, printedIds } from "./admin/printing";
 type AdminOrder = {
   id: string; number: number; channel: "PICKUP" | "DELIVERY" | "DINE_IN"; tableNumber: string | null; status: string; paymentStatus: string; paymentProvider: string;
   customerName: string; phone: string; email: string | null; address: string | null; city: string | null; notes: string | null;
-  scheduledFor: string; totalCents: number; deliveryFeeCents: number; items: { name: string; nameZh: string | null; unitCents: number; quantity: number }[];
+  scheduledFor: string; totalCents: number; deliveryFeeCents: number;
+  coverCount: number; coverCents: number; personNo: number | null; tableGuests: number | null; tableMode: string | null; items: { name: string; nameZh: string | null; unitCents: number; quantity: number }[];
 };
 const NEXT: Record<string, { to: string; label: string }> = {
   NEW: { to: "PREPARING", label: "Inizia preparazione" }, PREPARING: { to: "READY", label: "Segna pronto" }, READY: { to: "COMPLETED", label: "Consegnato / ritirato / servito" },
@@ -153,17 +154,21 @@ function Orders() {
           return (
             <article key={o.id} className={`card p-4 ${o.status === "NEW" ? "ring-2 ring-brand" : ""}`}>
               <div className="flex items-start justify-between gap-2">
-                <div><p className="text-xl font-bold">#{o.number} · {timeIT(o.scheduledFor)}</p><p className="text-sm font-semibold">{o.channel === "PICKUP" ? "🥡 Asporto" : o.channel === "DELIVERY" ? "🛵 Consegna" : `🍽 Tavolo ${o.tableNumber}`} · <span className="font-normal">{STATUS_LABEL[o.status]}</span></p></div>
-                <p className="text-right font-bold">{formatEUR(o.totalCents)}<span className="block text-xs font-normal text-black/60">{PAYMENT_LABEL[o.paymentStatus]}{o.paymentProvider === "SIMULATED" ? " (prova)" : ""}</span></p>
+                <div><p className="text-xl font-bold">#{o.number} · {timeIT(o.scheduledFor)}</p><p className="text-sm font-semibold">{o.channel === "PICKUP" ? "🥡 Asporto" : o.channel === "DELIVERY" ? "🛵 Consegna" : `🍽 Tavolo ${o.tableNumber}${o.tableGuests ? ` · ${o.tableGuests} pers.` : ""}${o.tableMode === "SPLIT" && o.personNo ? ` · persona ${o.personNo}` : ""}`} · <span className="font-normal">{STATUS_LABEL[o.status]}</span></p></div>
+                <p className="text-right font-bold">{formatEUR(o.totalCents)}<span className="block text-xs font-normal text-black/60">{o.paymentProvider === "COUNTER" && o.paymentStatus !== "PAID" ? "Da pagare alla cassa" : PAYMENT_LABEL[o.paymentStatus]}{o.paymentProvider === "SIMULATED" ? " (prova)" : ""}</span></p>
               </div>
               {paidCancelled && <p className="mt-2 rounded bg-red-50 p-2 text-sm text-red-800">Annullato ma pagato: da rimborsare.</p>}
-              <ul className="mt-2 text-sm">{o.items.map((i, n) => <li key={n}><b>{i.quantity} ×</b> {i.name}</li>)}</ul>
+              <ul className="mt-2 text-sm">{o.items.map((i, n) => <li key={n}><b>{i.quantity} ×</b> {i.name}</li>)}{o.coverCount > 0 && <li className="text-black/60">Coperto × {o.coverCount} · {formatEUR(o.coverCents)}</li>}</ul>
               {o.channel !== "DINE_IN" || o.phone ? <p className="mt-2 text-sm">{o.channel === "DINE_IN" && o.customerName.startsWith("Tavolo ") ? "" : `${o.customerName} · `}{o.phone && <a className="underline" href={`tel:${o.phone}`}>{o.phone}</a>}</p> : null}
               {o.address && <p className="text-sm">📍 {o.address}, {o.city}</p>}
               {o.notes && <p className="text-sm italic">“{o.notes}”</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {NEXT[o.status] && <button className="btn btn-primary !py-2" onClick={() => change(o, NEXT[o.status].to)}>{NEXT[o.status].label}</button>}
                 <button className="btn btn-ghost !py-2" onClick={() => { printTicket(o); markPrinted([o.id]); }}>🖨 Stampa 打印</button>
+                {o.paymentProvider === "COUNTER" && o.paymentStatus !== "PAID" && <button className="btn btn-ghost !py-2" onClick={async () => {
+                  if (!confirm(`Segnare incassato l'ordine #${o.number} (${formatEUR(o.totalCents)})?`)) return;
+                  try { await api(`/api/admin/orders/${o.id}/paid`, { json: {} }); load(); } catch (e) { setMsg((e as Error).message); }
+                }}>💶 Incassato</button>}
                 {NEXT[o.status] && <button className="btn btn-ghost !py-2 text-red-700" onClick={() => change(o, "CANCELLED")}>Annulla</button>}
               </div>
             </article>
@@ -199,7 +204,17 @@ function SettingsForm() {
       <div className="card grid gap-3 p-4 sm:grid-cols-3">
         {eur("deliveryFeeCents", "Costo consegna")}{eur("minDeliveryCents", "Minimo consegna")}{eur("minPickupCents", "Minimo asporto")}
         {num("slotMinutes", "Ogni quanti minuti una fascia")}{num("maxOrdersPerSlot", "Ordini max per fascia")}{num("daysAhead", "Giorni in anticipo")}
-        {num("pickupLeadMinutes", "Preavviso asporto (min)")}{num("deliveryLeadMinutes", "Preavviso consegna (min)")}{num("tableCount", "Numero di tavoli")}
+        {num("pickupLeadMinutes", "Preavviso asporto (min)")}{num("deliveryLeadMinutes", "Preavviso consegna (min)")}
+        <div><label className="label" htmlFor="set-pickfrom">Asporto ritirabile dalle (fino alla chiusura)</label><input id="set-pickfrom" type="time" className="input" value={s.pickupFrom} onChange={e => set("pickupFrom", e.target.value)} /></div>
+      </div>
+      <div className="card grid gap-3 p-4 sm:grid-cols-3">
+        <h3 className="font-bold sm:col-span-3">Tavoli</h3>
+        <div className="sm:col-span-2"><label className="label" htmlFor="set-tables">Numeri dei tavoli (separati da virgola)</label>
+          <input id="set-tables" className="input" defaultValue={s.tableNumbers.join(", ")} onBlur={e => {
+            const list = [...new Set(e.target.value.split(/[\s,;]+/).map(x => x.trim()).filter(x => /^\d{1,3}$/.test(x) && Number(x) > 0).map(x => String(Number(x))))];
+            if (list.length) set("tableNumbers", list);
+          }} /></div>
+        <div><label className="label" htmlFor="set-cover">Coperto a persona (€)</label><input id="set-cover" className="input" inputMode="decimal" defaultValue={centsToEuro(s.coverCents)} onBlur={e => { const c = euroToCents(e.target.value); if (Number.isFinite(c)) set("coverCents", c); }} /></div>
       </div>
       <div className="card space-y-3 p-4">
         <h3 className="font-bold">Orari (vuoto = chiuso)</h3>

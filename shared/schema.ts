@@ -35,6 +35,11 @@ export const orders = pgTable("orders", {
   idempotencyKey: text("idempotency_key").notNull(),
   channel: text("channel").notNull(), // PICKUP | DELIVERY | DINE_IN (al tavolo)
   tableNumber: text("table_number"),
+  tableSessionId: integer("table_session_id"), // tavolo aperto a cui appartiene l'ordine
+  coverCount: integer("cover_count").notNull().default(0), // coperti pagati con questo ordine
+  coverCents: integer("cover_cents").notNull().default(0),
+  personKey: text("person_key"),   // telefono di chi ordina (per «ognuno paga per sé»)
+  personNo: integer("person_no"),  // 1, 2, 3… al tavolo
   status: text("status").notNull().default("AWAITING_PAYMENT"),
   customerName: text("customer_name").notNull(),
   phone: text("phone").notNull(),
@@ -58,6 +63,17 @@ export const orders = pgTable("orders", {
   index("orders_status_idx").on(t.status, t.createdAt),
   index("orders_sched_idx").on(t.scheduledFor),
 ]);
+
+// Tavolo aperto: quante persone e come ordinano. Si chiude da Admin («Libera tavolo») o da solo dopo 4 ore.
+export const tableSessions = pgTable("table_sessions", {
+  id: serial("id").primaryKey(),
+  tableNumber: text("table_number").notNull(),
+  guests: integer("guests").notNull(),
+  mode: text("mode").notNull(), // SHARED (paga il capotavola) | SPLIT (ognuno per sé)
+  status: text("status").notNull().default("OPEN"), // OPEN | CLOSED
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+}, t => [index("table_sessions_open_idx").on(t.tableNumber, t.status)]);
 
 export const orderItems = pgTable("order_items", {
   id: serial("id").primaryKey(),

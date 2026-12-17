@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { adminUsers, categories, images, orderItems, orders, products, settings as settingsTable } from "@shared/schema";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { adminUsers, categories, images, orderItems, orders, products, settings as settingsTable, tableSessions } from "@shared/schema";
 import { DEFAULT_SETTINGS, settingsSchema, type Settings } from "@shared/settings";
 import { isValidSlot, slotsForDate, type Channel } from "@shared/slots";
 import { addDays, romeToDate } from "@shared/time";
@@ -98,8 +98,8 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
   if (input.channel === "DELIVERY" && !s.deliveryEnabled) throw new HttpError(409, "La consegna non è disponibile.", "delivery_off");
   if (dineIn) {
     if (!s.dineInEnabled) throw new HttpError(409, "L'ordinazione al tavolo non è disponibile.", "dinein_off");
-    const n = Number(input.tableNumber);
-    if (!Number.isInteger(n) || n < 1 || n > s.tableCount) throw new HttpError(422, "Numero di tavolo non valido.", "table_invalid", { max: s.tableCount });
+    if (!s.tableNumbers.includes(String(Number(input.tableNumber))))
+      throw new HttpError(422, "Numero di tavolo non valido.", "table_invalid", { list: s.tableNumbers.join(", ") });
   }
   const at = dineIn ? now : new Date(input.scheduledFor!); // al tavolo: si prepara subito
 
@@ -122,6 +122,21 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
     if (subtotal < min) throw new HttpError(422, `L'ordine minimo è di ${(min / 100).toFixed(2).replace(".", ",")} €.`, "min_order", { min: min });
     const fee = input.channel === "DELIVERY" ? s.deliveryFeeCents : 0;
 
+    // Al tavolo: apre (o riprende) il tavolo e calcola il coperto.
+    let table: { sessionId: number; coverCount: number; personKey: string | null; personNo: number | null } | null = null;
+    if (dineIn) {
+      const tableNumber = String(Number(input.tableNumber));
+      let session = await openTableSession(tx as unknown as Db, tableNumber, now);
+      if (!session) {
+        if (!input.guests || !input.splitMode) throw new HttpError(422, "Indica quante persone siete e come ordinate.", "table_setup");
+        [session] = await tx.insert(tableSessions).values({ tableNumber, guests: input.guests, mode: input.splitMode, openedAt: now }).returning();
+      }
+      const due = await coverDue(tx as unknown as Db, session, input.personKey ?? null, now);
+      table = { sessionId: session.id, coverCount: due.count, personKey: input.personKey ?? null, personNo: due.personNo };
+    }
+    const cover = (table?.coverCount ?? 0) * s.coverCents;
+    const counter = dineIn && input.payAt === "COUNTER";
+
     if (!dineIn) {
       const booked = await bookedBySlot(tx as unknown as Tx, new Date(at.getTime() - 1), new Date(at.getTime() + 1), now);
       if (!isValidSlot(s, input.channel as Channel, at, now, booked))
@@ -134,8 +149,12 @@ export async function createOrder(db: Db, input: OrderInput, provider: "SIMULATE
       customerName: input.customerName || (dineIn ? `Tavolo ${Number(input.tableNumber)}` : ""), phone: input.phone,
       email: input.email || null, address: input.channel === "DELIVERY" ? input.address : null,
       city: input.channel === "DELIVERY" ? input.city : null, notes: input.notes || null,
-      scheduledFor: at, subtotalCents: subtotal, deliveryFeeCents: fee, totalCents: subtotal + fee,
-      paymentProvider: provider, createdAt: now, updatedAt: now,
+      scheduledFor: at, subtotalCents: subtotal, deliveryFeeCents: fee, totalCents: subtotal + fee + cover,
+      tableSessionId: table?.sessionId ?? null, coverCount: table?.coverCount ?? 0, coverCents: cover,
+      personKey: table?.personKey ?? null, personNo: table?.personNo ?? null,
+      // Alla cassa: va subito in cucina, si incassa al banco.
+      paymentProvider: counter ? "COUNTER" : provider, ...(counter ? { status: "NEW" } : {}),
+      createdAt: now, updatedAt: now,
     }).returning();
     await tx.insert(orderItems).values(lines.map(l => ({
       orderId: order.id, productId: l.p.id, name: l.p.name, nameEn: l.p.nameEn, nameZh: l.p.nameZh, unitCents: l.p.priceCents, quantity: l.quantity,
@@ -264,4 +283,65 @@ export async function applyChineseNames(db: Db) {
   for (const [name, zh] of Object.entries(ITEM_ZH)) n += (await db.update(products).set({ nameZh: zh }).where(and(eq(products.name, name), isNull(products.nameZh))).returning({ id: products.id })).length;
   await db.insert(settingsTable).values({ key: ZH_MARKER, value: { at: new Date().toISOString(), n } }).onConflictDoNothing();
   return n;
+}
+
+// ── Tavoli aperti ───────────────────────────────────────
+export const TABLE_SESSION_HOURS = 4;
+
+/** Il tavolo aperto (non chiuso e aperto da meno di 4 ore). Quelli scaduti si chiudono qui, senza processi in background. */
+export async function openTableSession(db: Db, tableNumber: string, now: Date) {
+  const limit = new Date(now.getTime() - TABLE_SESSION_HOURS * 3600_000);
+  await db.update(tableSessions).set({ status: "CLOSED", closedAt: now })
+    .where(and(eq(tableSessions.status, "OPEN"), lt(tableSessions.openedAt, limit)));
+  const [s] = await db.select().from(tableSessions)
+    .where(and(eq(tableSessions.tableNumber, tableNumber), eq(tableSessions.status, "OPEN"))).orderBy(desc(tableSessions.id)).limit(1);
+  return s ?? null;
+}
+
+/** Ordini del tavolo che contano: pagati, alla cassa, o in attesa di pagamento da poco. */
+function activeTableOrders(db: Db, sessionId: number, now: Date) {
+  const stale = new Date(now.getTime() - HOLD_MINUTES * 60000);
+  return db.select({ coverCount: orders.coverCount, personKey: orders.personKey, personNo: orders.personNo }).from(orders).where(and(
+    eq(orders.tableSessionId, sessionId), ne(orders.status, "CANCELLED"),
+    or(ne(orders.status, "AWAITING_PAYMENT"), gte(orders.createdAt, stale)),
+  ));
+}
+
+/** Quanti coperti paga questo ordine.
+ *  - capotavola (SHARED): tutte le persone, una volta sola per il tavolo;
+ *  - ognuno per sé (SPLIT): 1 coperto per telefono, una volta sola. */
+export async function coverDue(db: Db, session: typeof tableSessions.$inferSelect, personKey: string | null, now: Date) {
+  const list = await activeTableOrders(db, session.id, now);
+  if (session.mode === "SHARED") {
+    const paid = list.reduce((t, o) => t + o.coverCount, 0);
+    return { count: paid > 0 ? 0 : session.guests, personNo: null as number | null };
+  }
+  const mine = personKey ? list.filter(o => o.personKey === personKey) : [];
+  const count = mine.some(o => o.coverCount > 0) ? 0 : 1;
+  const known = mine.find(o => o.personNo)?.personNo;
+  const personNo = known ?? (new Set(list.map(o => o.personKey ?? "")).size + 1);
+  return { count, personNo };
+}
+
+export async function closeTableSession(db: Db, id: number, now: Date) {
+  const [s] = await db.update(tableSessions).set({ status: "CLOSED", closedAt: now }).where(eq(tableSessions.id, id)).returning();
+  return s ?? null;
+}
+
+/** Tavoli aperti con il riepilogo degli ordini (per Admin). */
+export async function listOpenTables(db: Db, now: Date) {
+  const limit = new Date(now.getTime() - TABLE_SESSION_HOURS * 3600_000);
+  const sessions = await db.select().from(tableSessions)
+    .where(and(eq(tableSessions.status, "OPEN"), gte(tableSessions.openedAt, limit))).orderBy(asc(tableSessions.openedAt));
+  if (!sessions.length) return [];
+  const rows = await db.select().from(orders).where(and(inArray(orders.tableSessionId, sessions.map(s => s.id)), ne(orders.status, "CANCELLED")));
+  return sessions.map(s => {
+    const mine = rows.filter(o => o.tableSessionId === s.id && o.status !== "AWAITING_PAYMENT");
+    return {
+      ...s, orders: mine.length,
+      paidCents: mine.filter(o => o.paymentStatus === "PAID").reduce((t, o) => t + o.totalCents, 0),
+      counterCents: mine.filter(o => o.paymentStatus !== "PAID").reduce((t, o) => t + o.totalCents, 0),
+      covers: mine.reduce((t, o) => t + o.coverCount, 0),
+    };
+  });
 }

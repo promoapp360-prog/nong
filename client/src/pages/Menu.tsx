@@ -5,6 +5,7 @@ import { Brand, Footer, Page } from "@/components/Layout";
 import Checkout from "@/components/Checkout";
 import { useI18n } from "@/lib/i18n";
 import { applyTableFromUrl, useMode, type Mode } from "@/lib/mode";
+import TablePicker from "@/components/TablePicker";
 import { MODE_ICON, MenuIcon } from "@/components/icons";
 
 function Stepper({ qty, onChange, disabled, label }: { qty: number; onChange: (n: number) => void; disabled?: boolean; label: string }) {
@@ -85,16 +86,14 @@ export function ModeBar({ config, compact }: { config: AppConfig; compact?: bool
         })}
       </div>
       {mode === "DINE_IN" && (
-        <div className="mt-3 flex items-center gap-3">
-          <label htmlFor="mb-table" className="text-sm font-semibold">{t("Numero del tavolo")}</label>
-          <input id="mb-table" className="input !w-24 text-center text-lg font-bold" inputMode="numeric" autoComplete="off" placeholder="—"
-            value={st.table} onChange={e => st.setTable(e.target.value)} aria-describedby="mb-table-hint" />
-          <p id="mb-table-hint" className="text-xs text-black/60">{t("Lo trovi sul segnatavolo o nel QR.")}</p>
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <TablePicker id="mb-table" tables={s.tableNumbers} value={st.table} onChange={st.setTable} />
+          <p className="text-xs text-black/60">{t("Lo trovi sul segnatavolo o nel QR.")}</p>
         </div>
       )}
       {mode === "PICKUP" && <p className="mt-2 text-sm text-black/65">{t("Pronto in circa {min} minuti, lo ritiri al locale.", { min: s.pickupLeadMinutes })}{s.restaurant.address ? ` ${s.restaurant.address}` : ""}</p>}
       {mode === "DELIVERY" && <p className="mt-2 text-sm text-black/65">{t("Consegna {fee} · minimo {min}", { fee: money(s.deliveryFeeCents), min: money(s.minDeliveryCents) })}{s.restaurant.deliveryAreaNote ? ` · ${s.restaurant.deliveryAreaNote}` : ""}</p>}
-      {mode === "DINE_IN" && <p className="mt-2 text-sm text-black/65">{t("Ordini dal telefono e paghi con carta: il piatto arriva al tuo tavolo.")}</p>}
+      {mode === "DINE_IN" && <p className="mt-2 text-sm text-black/65">{t("Ordini dal telefono e paghi con carta o alla cassa: il piatto arriva al tuo tavolo.")}{s.coverCents > 0 ? ` ${t("Coperto {price} a persona.", { price: money(s.coverCents) })}` : ""}</p>}
     </section>
   );
 }

@@ -121,3 +121,15 @@ Email di conferma al cliente, notifiche WhatsApp, ordine al banco inserito dal p
 - I nomi cinesi di categorie e piatti del menu iniziale sono in `shared/menu-zh.ts` e vengono copiati una sola volta all'avvio sui piatti che non li hanno; poi si correggono da **Admin → Menu** (campo «Nome in cinese»).
 - Il **ticket di cucina è tutto in cinese** (自取 / 外送 / N号桌, 取餐时间, quantità e nomi dei piatti, 顾客备注, 电话, 地址). Le note scritte dal cliente restano nella sua lingua.
 - Le colonne `name_zh` si aggiungono da sole all'avvio: non serve `npm run db:push`.
+
+## Ordini al tavolo: persone, coperto e cassa
+
+- Tavoli: 1–30 senza 13 e 27 (modificabili in Admin → Impostazioni → Tavoli). Il cliente sceglie il tavolo da un elenco o arriva dal QR.
+- Il primo che ordina a un tavolo indica **quanti siete** e **come ordinate**:
+  - *Ordino io per tutto il tavolo*: paga tutto, coperti compresi (es. 4 × 2 € = 8 €), una volta sola; i giri successivi non ripagano il coperto.
+  - *Ognuno ordina per sé*: ogni telefono paga i suoi piatti e il suo coperto, una volta sola.
+- Pagamento: **con carta** oppure **alla cassa** (solo al tavolo). Gli ordini alla cassa vanno subito in cucina con «收银台付款» sul ticket; in Admin → Ordini c'è «💶 Incassato».
+- Admin → Tavoli e QR → **Tavoli aperti**: persone, ordini, pagato online, da incassare, «Libera tavolo». Un tavolo si chiude da solo dopo 4 ore.
+- Coperto a persona: Admin → Impostazioni (2 €). Asporto e consegna non hanno coperto.
+- **Asporto** ritirabile dalle 17:30 fino alla chiusura (Admin → Impostazioni). La consegna segue gli orari di apertura.
+- Le nuove tabelle e colonne si creano da sole all'avvio: non serve `npm run db:push`.

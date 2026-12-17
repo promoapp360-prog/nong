@@ -22,7 +22,13 @@ export function slotsForDate(s: Settings, channel: Channel, date: string, now: D
   const lead = channel === "DELIVERY" ? s.deliveryLeadMinutes : s.pickupLeadMinutes;
   const earliest = now.getTime() + lead * 60000;
   const out: Slot[] = [];
-  for (const r of s.hours[weekday] ?? []) {
+  let ranges = s.hours[weekday] ?? [];
+  // Asporto solo da «pickupFrom» fino all'ultima chiusura della giornata (es. dalle 17:30).
+  if (channel === "PICKUP" && s.pickupFrom && ranges.length) {
+    const close = ranges.reduce((m, r) => Math.max(m, toMin(r.to)), 0);
+    ranges = toMin(s.pickupFrom) < close ? [{ from: s.pickupFrom, to: toHHMM(close) }] : [];
+  }
+  for (const r of ranges) {
     // l'ultima fascia deve iniziare almeno uno slot prima della chiusura
     for (let m = toMin(r.from); m <= toMin(r.to) - s.slotMinutes; m += s.slotMinutes) {
       const time = toHHMM(m);

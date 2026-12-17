@@ -19,7 +19,7 @@ export default function OrderStatus() {
   useEffect(() => {
     let stop = false;
     const load = () => api<PublicOrder>(`/api/orders/${id}?t=${encodeURIComponent(token)}`).then(o => {
-      if (stop) return; setOrder(o); if (o.paymentStatus === "PAID") clearStoredCart();
+      if (stop) return; setOrder(o); if (o.paymentStatus === "PAID" || o.paymentProvider === "COUNTER") clearStoredCart();
     }).catch(e => { if (!stop) setError(errText(e)); });
     load(); api<AppConfig>("/api/config").then(setConfig).catch(() => {});
     const t = setInterval(load, 10000);
@@ -64,8 +64,11 @@ export default function OrderStatus() {
             <div className="card mt-4 space-y-2 p-4 text-sm">
               <ul>{order.items.map((i, n) => <li key={n} className="flex justify-between"><span>{i.quantity} × {name(i.name, i.nameEn, i.nameZh)}</span><span>{money(i.unitCents * i.quantity)}</span></li>)}</ul>
               {order.deliveryFeeCents > 0 && <p className="flex justify-between"><span>{t("Consegna")}</span><span>{money(order.deliveryFeeCents)}</span></p>}
+              {order.coverCents > 0 && <p className="flex justify-between"><span>{t("Coperto ({n} × {price})", { n: order.coverCount, price: money(order.coverCents / order.coverCount) })}</span><span>{money(order.coverCents)}</span></p>}
               <p className="flex justify-between border-t border-black/10 pt-2 text-lg font-bold"><span>{t("Totale")}</span><span>{money(order.totalCents)}</span></p>
-              <p className="text-black/60">{t("Pagamento: {status}", { status: t(PAY[order.paymentStatus as keyof typeof PAY] ?? order.paymentStatus) })}{order.paymentProvider === "SIMULATED" ? t(" (simulato)") : ""}</p>
+              {order.paymentProvider === "COUNTER" && order.paymentStatus !== "PAID"
+                ? <p className="rounded-lg bg-gold/25 p-2 font-semibold">{t("Da pagare alla cassa prima di uscire.")}</p>
+                : <p className="text-black/60">{t("Pagamento: {status}", { status: t(PAY[order.paymentStatus as keyof typeof PAY] ?? order.paymentStatus) })}{order.paymentProvider === "SIMULATED" ? t(" (simulato)") : ""}</p>}
               {order.address && <p>{t("Consegna a: {address}, {city}", { address: order.address, city: order.city ?? "" })}</p>}
               {order.notes && <p>{t("Note: {notes}", { notes: order.notes })}</p>}
             </div>

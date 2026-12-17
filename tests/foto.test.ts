@@ -102,7 +102,7 @@ describe("foto dei piatti", () => {
 describe("ticket di cucina", () => {
   it("negli ordini per Gestione ogni piatto porta il nome cinese, se inserito", async () => {
     expect((await ctx.call("/api/admin/products/1", { method: "PATCH", json: { nameZh: "椒盐排骨" } })).status).toBe(200);
-    const o = await ctx.call("/api/orders", { json: { idempotencyKey: crypto.randomUUID(), channel: "DINE_IN", tableNumber: "4", privacyAccepted: true, items: [{ productId: 1, quantity: 2 }, { productId: 2, quantity: 1 }] } });
+    const o = await ctx.call("/api/orders", { json: { idempotencyKey: crypto.randomUUID(), channel: "DINE_IN", tableNumber: "4", guests: 1, splitMode: "SHARED", privacyAccepted: true, items: [{ productId: 1, quantity: 2 }, { productId: 2, quantity: 1 }] } });
     expect(o.status).toBe(201);
     await ctx.call(`/api/orders/${o.body.id}/simulate-payment`, { json: { token: o.body.token, outcome: "success" } });
     const list = await ctx.call("/api/admin/orders?scope=open");

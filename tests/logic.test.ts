@@ -25,26 +25,34 @@ describe("fuso orario Europe/Rome", () => {
 });
 
 describe("fasce orarie", () => {
+  const S = { ...DEFAULT_SETTINGS, pickupFrom: "" }; // regole generali, senza il limite «asporto dalle 17:30»
   const now = new Date("2026-12-09T09:00:00Z"); // 10:00 a Roma
   it("rispetta preavviso, chiusura e capienza", () => {
-    const slots = slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", now, new Map());
+    const slots = slotsForDate(S, "PICKUP", "2026-12-09", now, new Map());
     expect(slots[0].time).toBe("12:00");
     expect(slots.find(s => s.time === "12:00")?.available).toBe(true);   // 10:00 + 25 min < 12:00
     expect(slots.at(-1)!.time).toBe("23:15");                              // l'ultima parte 15 min prima delle 23:30
     expect(slots.some(s => s.time === "15:00")).toBe(false);               // pausa pomeridiana
     const full = new Map([[romeToDate("2026-12-09", "12:00").toISOString(), 6]]);
-    expect(slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", now, full).find(s => s.time === "12:00")).toMatchObject({ available: false, reason: "full" });
+    expect(slotsForDate(S, "PICKUP", "2026-12-09", now, full).find(s => s.time === "12:00")).toMatchObject({ available: false, reason: "full" });
   });
   it("la consegna richiede più preavviso del ritiro", () => {
     const late = new Date("2026-12-09T10:40:00Z"); // 11:40 a Roma
-    const pick = slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", late, new Map()).find(s => s.time === "12:15");
-    const del = slotsForDate(DEFAULT_SETTINGS, "DELIVERY", "2026-12-09", late, new Map()).find(s => s.time === "12:15");
+    const pick = slotsForDate(S, "PICKUP", "2026-12-09", late, new Map()).find(s => s.time === "12:15");
+    const del = slotsForDate(S, "DELIVERY", "2026-12-09", late, new Map()).find(s => s.time === "12:15");
     expect(pick?.available).toBe(true); expect(del).toMatchObject({ available: false, reason: "past" });
   });
+  it("l'asporto si ritira solo dalle 17:30 fino alla chiusura; la consegna segue gli orari di apertura", () => {
+    const pick = slotsForDate(DEFAULT_SETTINGS, "PICKUP", "2026-12-09", now, new Map());
+    expect(pick[0].time).toBe("17:30"); expect(pick.at(-1)!.time).toBe("23:15");
+    expect(pick.some(x => x.time === "12:00")).toBe(false);
+    const del = slotsForDate(DEFAULT_SETTINGS, "DELIVERY", "2026-12-09", now, new Map());
+    expect(del[0].time).toBe("12:00"); expect(del.some(x => x.time === "17:30")).toBe(false);
+  });
   it("un giorno chiuso non ha fasce e un orario inventato è rifiutato", () => {
-    const s = { ...DEFAULT_SETTINGS, hours: DEFAULT_SETTINGS.hours.map((h, i) => i === 1 ? [] : h) };
+    const s = { ...S, hours: S.hours.map((h, i) => i === 1 ? [] : h) };
     expect(slotsForDate(s, "PICKUP", "2026-12-14", now, new Map())).toEqual([]); // lunedì
-    expect(isValidSlot(DEFAULT_SETTINGS, "PICKUP", romeToDate("2026-12-09", "12:07"), now, new Map())).toBe(false);
+    expect(isValidSlot(S, "PICKUP", romeToDate("2026-12-09", "12:07"), now, new Map())).toBe(false);
   });
 });
 

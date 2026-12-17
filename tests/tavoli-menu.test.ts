@@ -28,7 +28,7 @@ async function boot() {
   return { db, server, call };
 }
 const dine = (over: object = {}) => ({
-  idempotencyKey: crypto.randomUUID(), channel: "DINE_IN", tableNumber: "7", privacyAccepted: true,
+  idempotencyKey: crypto.randomUUID(), channel: "DINE_IN", tableNumber: "7", guests: 2, splitMode: "SHARED", privacyAccepted: true,
   items: [{ productId: 1, quantity: 1 }], ...over,
 });
 const pickup = (time: string) => ({
@@ -54,7 +54,7 @@ describe("ordini al tavolo", () => {
   it("il numero del tavolo è obbligatorio e deve esistere", async () => {
     expect((await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: undefined }) })).status).toBe(400);
     expect((await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "abc" }) })).status).toBe(400);
-    const far = await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "21" }) }); // i tavoli sono 20
+    const far = await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "13" }) }); // il 13 non esiste
     expect(far.status).toBe(422); expect(far.body.code).toBe("table_invalid");
     expect((await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "0" }) })).status).toBe(422);
   });
@@ -78,12 +78,12 @@ describe("ordini al tavolo", () => {
   });
   it("si può spegnere dalle impostazioni", async () => {
     const s = (await ctx.call("/api/admin/settings")).body;
-    expect(s).toMatchObject({ dineInEnabled: true, tableCount: 20 });
+    expect(s.dineInEnabled).toBe(true); expect(s.tableNumbers).toHaveLength(28); expect(s.tableNumbers).not.toContain("27");
     await ctx.call("/api/admin/settings", { method: "PUT", json: { ...s, dineInEnabled: false } });
     const off = await ctx.call("/api/orders", { method: "POST", json: dine() });
     expect(off.status).toBe(409); expect(off.body.code).toBe("dinein_off");
-    await ctx.call("/api/admin/settings", { method: "PUT", json: { ...s, dineInEnabled: true, tableCount: 30 } });
-    expect((await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "25" }) })).status).toBe(201);
+    await ctx.call("/api/admin/settings", { method: "PUT", json: { ...s, dineInEnabled: true, tableNumbers: [...s.tableNumbers, "31"] } });
+    expect((await ctx.call("/api/orders", { method: "POST", json: dine({ tableNumber: "31" }) })).status).toBe(201);
   });
 });
 

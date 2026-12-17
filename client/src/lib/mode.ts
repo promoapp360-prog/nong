@@ -36,3 +36,13 @@ export function applyTableFromUrl(): boolean {
   set({ mode: "DINE_IN", table: String(Number(t)) });
   return true;
 }
+
+/** Identifica questo telefono al tavolo («ognuno paga per sé»: un coperto per telefono). */
+export function personKey(): string {
+  const K = "nong-person-v1";
+  try {
+    let k = localStorage.getItem(K);
+    if (!k || !/^[A-Za-z0-9-]{8,64}$/.test(k)) { k = crypto.randomUUID(); localStorage.setItem(K, k); }
+    return k;
+  } catch { return crypto.randomUUID(); }
+}

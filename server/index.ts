@@ -28,6 +28,10 @@ const server = http.createServer(app);
 try {
   // Colonne dei nomi in cinese: si aggiungono da sole (non serve `npm run db:push`).
   for (const t of ["products", "categories", "order_items"]) await pool.query(`alter table ${t} add column if not exists name_zh text`);
+  // Tavoli aperti, coperto e pagamento alla cassa.
+  await pool.query(`create table if not exists table_sessions (id serial primary key, table_number text not null, guests integer not null, mode text not null, status text not null default 'OPEN', opened_at timestamptz not null default now(), closed_at timestamptz)`);
+  await pool.query(`create index if not exists table_sessions_open_idx on table_sessions (table_number, status)`);
+  await pool.query(`alter table orders add column if not exists table_session_id integer, add column if not exists cover_count integer not null default 0, add column if not exists cover_cents integer not null default 0, add column if not exists person_key text, add column if not exists person_no integer`);
   await pool.query(`create table if not exists images (id serial primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`);
   const n = await applyDefaultPhotos(db);
   if (n) console.log(`Foto iniziali assegnate a ${n} piatti`);
