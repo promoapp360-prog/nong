@@ -54,7 +54,7 @@ function SiteMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t("Menu del sito")}>
       <button type="button" aria-label={t("Chiudi il menu")} tabIndex={-1} className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="absolute right-0 top-0 flex h-full w-[88%] max-w-sm flex-col overflow-y-auto bg-paper p-4 shadow-2xl">
+      <div className="absolute right-0 top-0 flex h-full w-[88%] max-w-sm flex-col overflow-y-auto bg-paper p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,calc(var(--sat)+.5rem))] pr-[max(1rem,env(safe-area-inset-right))] shadow-2xl">
         <div className="flex items-center justify-between">
           <span className="font-display text-xl font-bold text-brand">Nong Jia Le <span lang="zh" className="text-sm text-gold-dark" aria-hidden>农家乐</span></span>
           <button ref={closeRef} type="button" onClick={onClose} aria-label={t("Chiudi il menu")} className="flex h-11 w-11 items-center justify-center rounded-full text-3xl leading-none text-ink hover:bg-black/5">×</button>
@@ -80,7 +80,7 @@ export function Brand({ sticky }: { small?: boolean; sticky?: boolean }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
-    <header className={`${sticky ? "sticky top-0" : ""} z-30 bg-brand text-white shadow-md`}>
+    <header className={`${sticky ? "sticky top-0" : ""} safe-top safe-x z-30 bg-brand text-white shadow-md`}>
       <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2.5">
         <Link href="/" className="flex min-w-0 items-baseline gap-2" aria-label="Nong Jia Le · Home">
           <span className="font-display truncate text-xl font-bold tracking-wide">Nong Jia Le</span>

@@ -20,7 +20,7 @@ const NEXT: Record<string, { to: string; label: string }> = {
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState(""); const [err, setErr] = useState("");
   return (
-    <main className="mx-auto mt-16 max-w-sm px-4">
+    <main className="safe-top mx-auto mt-16 max-w-sm px-4">
       <h1 className="text-2xl font-bold">Area riservata</h1><p className="text-black/60">Nong Jia Le · gestione ordini</p>
       <form className="card mt-6 space-y-3 p-4" onSubmit={async e => { e.preventDefault(); setErr(""); try { await api("/api/admin/login", { json: { password } }); onDone(); } catch (x) { setErr((x as Error).message); } }}>
         <div><label className="label" htmlFor="a-pw">Password</label><input id="a-pw" className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required autoFocus /></div>
@@ -243,7 +243,7 @@ export default function Admin() {
   if (me === undefined) return <p className="p-6">Caricamento…</p>;
   if (me === null) return <Login onDone={() => setMe(true)} />;
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-16">
+    <div className="safe-top mx-auto max-w-5xl px-4 pb-16">
       <header className="flex flex-wrap items-center gap-2 py-4">
         <h1 className="mr-auto text-xl font-extrabold text-brand">Nong Jia Le · Gestione</h1>
         {([["orders", "Ordini"], ["menu", "Menu"], ["tables", "Tavoli e QR"], ["settings", "Impostazioni"]] as const).map(([k, l]) => (

@@ -4,6 +4,15 @@
 
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 body { @apply bg-paper text-ink font-sans antialiased; }
+/* App installata su iPhone: la pagina parte sotto la barra di stato (black-translucent), quindi
+   l'intestazione si allunga di quanto serve e i contenuti non finiscono sotto ora, notch o barra Home. */
+:root { --sat: env(safe-area-inset-top, 0px); }
+.safe-top { padding-top: var(--sat); }
+.safe-x { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.sticky-safe { top: var(--sat); }
+/* Striscia fissa color mattone dietro ora e batteria: il testo bianco della barra di stato resta sempre leggibile
+   anche mentre la pagina scorre. Su computer e telefoni senza notch è alta 0. */
+body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: var(--sat); background: theme("colors.brand.DEFAULT"); z-index: 70; pointer-events: none; }
 .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand; }
 .btn-primary { @apply bg-brand text-white hover:bg-brand-dark; }
 .btn-ghost { @apply bg-white text-ink border border-black/15 hover:bg-black/5; }

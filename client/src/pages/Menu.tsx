@@ -154,7 +154,7 @@ export default function Menu() {
 
         {menu && current && (
           <>
-            <div className="sticky top-0 z-20 -mx-4 mt-3 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
+            <div className="sticky sticky-safe top-0 z-20 -mx-4 mt-3 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
               <input className="input" type="search" placeholder={t("Cerca un piatto…")} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("Cerca nel menu")} />
               {!q && (
                 <nav className="mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
