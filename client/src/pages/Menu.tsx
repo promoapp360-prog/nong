@@ -158,8 +158,8 @@ export default function Menu() {
             <div className="sticky top-0 z-20 -mx-4 mt-3 bg-paper/95 px-4 pb-2 pt-3 backdrop-blur">
               <input className="input" type="search" placeholder={t("Cerca un piatto…")} value={search} onChange={e => setSearch(e.target.value)} aria-label={t("Cerca nel menu")} />
               {!q && (
-                <nav className="shrink-0 whitespace-nowrap mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
-                  <button type="button" onClick={() => setCats(true)} className="btn btn-ghost !gap-1 !rounded-full !px-3 !py-1.5 text-sm" aria-haspopup="dialog">
+                <nav className="mt-2 flex items-center gap-2 overflow-x-auto pb-1" aria-label={t("Categorie del menu")}>
+                  <button type="button" onClick={() => setCats(true)} className="btn btn-ghost shrink-0 whitespace-nowrap !gap-1 !rounded-full !px-3 !py-1.5 text-sm" aria-haspopup="dialog">
                     <MenuIcon className="h-4 w-4" />{t("Categorie")}
                   </button>
                   {tabs.map(x => (
